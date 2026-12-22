@@ -1,12 +1,9 @@
 /*
- * Loupe — "No AI Slop" tasarım sistemi (Tailwind CSS v4, CSS-first yapılandırma)
- * RFC-001B §4.
+ * Loupe — Kişisel Fotoğraf Kütüphanesi Tasarım Sistemi (Tailwind CSS v4)
  *
- * Bu dosya Tailwind'in tek yapılandırmasıdır (v4'te tailwind.config.js gerekmez).
- * İlke: yasak olan şey hiç üretilmez. Varsayılan renk, gölge, blur ve köşe
- * ölçekleri `initial` ile silinir; geriye yalnızca aşağıda tanımlananlar kalır.
- * Arbitrary değerlerle (`shadow-[…]`, `rounded-[12px]`) delme girişimleri
- * tools/slop-guard tarafından CI'da yakalanır.
+ * Yumuşak köşeler, akıcı geçişler, yarı saydam yüzen cam çubuklar ve
+ * Açık / Koyu (`:root[data-theme="light"]`) tema belirteçleri.
+ * Tüm bileşen renkleri yalnızca buradaki belirteçlerden üretilir.
  */
 
 @import "tailwindcss";
@@ -77,40 +74,50 @@
   --animate-*: initial;
   --perspective-*: initial;
 
-  /* ── 2. Darkroom paleti ────────────────────────────────────────────────── */
-  /* Yüzeyler: tam nötr gri (R=G=B). Ton kayması fotoğrafın beyaz dengesi algısını bozar. */
-  --color-canvas: #0a0a0a;        /* fotoğrafların arkası */
-  --color-surface: #121212;       /* kenar çubuğu, denetçi, durum çubuğu */
-  --color-raised: #1a1a1a;        /* hover, menü, komut paleti, giriş alanı */
-  --color-line: #262626;          /* tüm 1px kenarlıklar */
-  --color-line-strong: #3a3a3a;   /* giriş hover kenarı, kaydırma çubuğu */
+  /* ── 2. Koyu Tema (Varsayılan) ─────────────────────────────────────────── */
+  --color-canvas: #0b0d11;
+  --color-surface: #12161d;
+  --color-raised: #1a202b;
+  --color-line: #252c39;
+  --color-line-strong: #374154;
 
   /* Metin */
-  --color-ink: #f5f5f7;           /* birincil metin, birincil buton, "senkronize" */
-  --color-ink-2: #a3a3a3;         /* ikincil: 7.4:1 surface üzerinde */
-  --color-ink-3: #737373;         /* üçüncül, devre dışı: 4.0:1 surface üzerinde */
+  --color-ink: #f4f6fb;
+  --color-ink-2: #a0a9ba;
+  --color-ink-3: #6c768a;
 
-  /* Vurgu: YALNIZCA işlev (odak, seçim, aktif işlem, uyarı/hata). Dekorasyon yasak. */
-  --color-amber: #d97706;
-  --color-amber-ink: #0a0a0a;     /* kehribar üzerindeki metin */
+  /* Birincil Vurgu (Immich tarzı yumuşak çivit/indigo) */
+  --color-accent: #6366f1;
+  --color-accent-hover: #4f46e5;
+  --color-accent-soft: rgb(99 102 241 / 0.15);
+  --color-accent-ink: #ffffff;
 
-  /* Kullanıcı renk etiketleri (Lightroom/XMP uyumlu). Doygunluğu düşürülmüş,
-     parlaklığı eşitlenmiş. YALNIZCA 6×6 etiket karesi / 2px şerit; zemin veya metin olamaz. */
-  --color-label-red: #a0524a;
-  --color-label-yellow: #a08a48;
-  --color-label-green: #5f8459;
-  --color-label-blue: #4e6e8e;
-  --color-label-purple: #76658e;
+  /* Favori Kalbi (mercan/gül) ve Uyarı/Tehlike (kehribar) */
+  --color-heart: #f43f5e;
+  --color-emerald: #10b981;
+  --color-amber: #f59e0b;
+  --color-amber-ink: #0b0d11;
 
-  /* ── 3. Köşe yarıçapı: en fazla 4px ────────────────────────────────────── */
-  --radius-xs: 2px;               /* butonlar, giriş alanları, etiketler */
-  --radius-sm: 4px;               /* menü, komut paleti, açılır paneller (üst sınır) */
+  /* ── 3. Yumuşak ve zarif köşe yarıçapları ──────────────────────────────── */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+  --radius-full: 9999px;
 
-  /* ── 4. Tipografi ──────────────────────────────────────────────────────── */
+  /* ── 4. Zarif derinlik gölgeleri ve bulanıklık ─────────────────────────── */
+  --shadow-sm: 0 2px 8px rgb(0 0 0 / 0.16);
+  --shadow-md: 0 10px 28px rgb(0 0 0 / 0.26);
+  --shadow-lg: 0 22px 54px rgb(0 0 0 / 0.38);
+  --blur-sm: 8px;
+  --blur-md: 16px;
+  --blur-lg: 24px;
+
+  /* ── 5. Tipografi ──────────────────────────────────────────────────────── */
   --font-sans: "Geist", "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
-  /* Profesyonel araç yoğunluğu: arayüz varsayılanı 13px */
   --text-2xs: 11px;
   --text-2xs--line-height: 16px;
   --text-xs: 12px;
@@ -123,32 +130,68 @@
   --text-lg--line-height: 24px;
   --text-xl: 20px;
   --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
 
-  /* ── 5. Swiss Grid: 4px taban birimi ───────────────────────────────────── */
-  --spacing: 4px;                 /* p-1 = 4px, p-2 = 8px, p-3 = 12px … */
+  /* ── 6. Izgara ve düzen sabitleri (src/lib/design/layout.ts ile uyumlu) ── */
+  --spacing: 4px;
+  --spacing-gutter: 4px;
+  --spacing-control: 30px;
+  --spacing-toolbar: 44px;
+  --spacing-statusbar: 26px;
+  --spacing-section: 36px;
+  --spacing-sidebar: 228px;
+  --spacing-inspector: 296px;
+  --spacing-palette: 640px;
 
-  /* Düzen sabitleri (src/lib/design/layout.ts ile birebir aynı tutulur) */
-  --spacing-gutter: 2px;          /* fotoğraflar arası oluk */
-  --spacing-control: 28px;        /* buton / giriş yüksekliği */
-  --spacing-toolbar: 40px;
-  --spacing-statusbar: 24px;
-  --spacing-section: 32px;        /* zaman çizelgesi ay başlığı */
-  --spacing-sidebar: 220px;
-  --spacing-inspector: 280px;
-  --spacing-palette: 640px;       /* komut paleti genişliği */
-
-  /* ── 6. Hareket: kısa, sönümlü, sıçramasız ─────────────────────────────── */
-  --ease-out: cubic-bezier(0.2, 0, 0, 1);
-  --default-transition-duration: 120ms;
-  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  /* ── 7. Yumuşak ve akıcı geçişler ──────────────────────────────────────── */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --default-transition-duration: 180ms;
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @layer base {
   :root {
     color-scheme: dark;
-    /* Geist: tek katlı 'a' yerine okunaklı rakam ve ayırt edilebilir 1/l/I */
+    --glass-bg: rgb(18 22 29 / 0.82);
+    --scrim-bg: rgb(6 8 12 / 0.68);
+    --badge-bg: rgb(11 13 17 / 0.68);
+    --badge-ink: #f8fafc;
     font-feature-settings: "ss01", "cv11";
     -webkit-text-size-adjust: 100%;
+  }
+
+  /* ── Açık Tema (Light Mode) ────────────────────────────────────────────── */
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --color-canvas: #f7f8fc;
+    --color-surface: #ffffff;
+    --color-raised: #eef1f7;
+    --color-line: #e2e7f1;
+    --color-line-strong: #cbd3e3;
+
+    --color-ink: #0f172a;
+    --color-ink-2: #475569;
+    --color-ink-3: #64748b;
+
+    --color-accent: #4f46e5;
+    --color-accent-hover: #4338ca;
+    --color-accent-soft: rgb(79 70 229 / 0.11);
+    --color-accent-ink: #ffffff;
+
+    --color-heart: #e11d48;
+    --color-emerald: #059669;
+    --color-amber: #d97706;
+    --color-amber-ink: #ffffff;
+
+    --shadow-sm: 0 2px 8px rgb(15 23 42 / 0.06);
+    --shadow-md: 0 10px 28px rgb(15 23 42 / 0.10);
+    --shadow-lg: 0 22px 54px rgb(15 23 42 / 0.16);
+
+    --glass-bg: rgb(255 255 255 / 0.84);
+    --scrim-bg: rgb(15 23 42 / 0.44);
+    --badge-bg: rgb(15 23 42 / 0.66);
+    --badge-ink: #ffffff;
   }
 
   html,
@@ -160,15 +203,14 @@
     font-size: var(--text-sm);
     line-height: var(--text-sm--line-height);
     -webkit-font-smoothing: antialiased;
-    overflow: hidden;             /* kaydırma yalnızca sanal kaydırma kabında */
+    overflow: hidden;
+    transition: background-color 220ms var(--ease-out), color 220ms var(--ease-out);
   }
 
-  /* Svelte kökü: pencereyi tam doldurur (durum çubuğu altta sabit) */
   body > div:first-child {
     height: 100%;
   }
 
-  /* Tüm kenarlıklar varsayılan olarak 1px #262626 */
   *,
   ::before,
   ::after {
@@ -176,20 +218,18 @@
   }
 
   ::selection {
-    background: var(--color-amber);
-    color: var(--color-amber-ink);
+    background: var(--color-accent);
+    color: var(--color-accent-ink);
   }
 
-  /* Klavye odağı her zaman görünür; fare tıklamasında gösterilmez */
   :focus {
     outline: none;
   }
   :focus-visible {
-    outline: 1px solid var(--color-amber);
+    outline: 2px solid var(--color-accent);
     outline-offset: 1px;
   }
 
-  /* Kromsuz kaydırma çubuğu (WebKitGTK) */
   ::-webkit-scrollbar {
     width: 8px;
     height: 8px;
@@ -199,7 +239,7 @@
   }
   ::-webkit-scrollbar-thumb {
     background: var(--color-line-strong);
-    border-radius: 0;
+    border-radius: var(--radius-full);
   }
 
   img {
@@ -219,7 +259,6 @@
 
 /* ── Anlamsal yardımcılar ──────────────────────────────────────────────────── */
 
-/* EXIF, tarih/saat, koordinat, dosya boyutu, hash, hız: HER ZAMAN bununla */
 @utility data {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums slashed-zero;
@@ -227,141 +266,175 @@
   letter-spacing: 0;
 }
 
-/* Bölüm etiketi: kart başlığı yerine tek satır, büyük harf, üçüncül renk */
 @utility label {
   font-size: var(--text-2xs);
   line-height: var(--text-2xs--line-height);
-  font-weight: 500;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--color-ink-3);
 }
 
-/* Swiss Grid çizgisi: 1px solid #262626 */
 @utility hairline {
   border-width: 1px;
   border-style: solid;
   border-color: var(--color-line);
 }
 
-/* Seçili fotoğraf: içe çizilir, düzen kaymaz */
 @utility selected {
-  outline: 2px solid var(--color-amber);
+  outline: 2px solid var(--color-accent);
   outline-offset: -2px;
 }
 
-/* Modal arka planı: düz karartma, bulanıklık YOK */
 @utility scrim {
-  background: rgb(10 10 10 / 0.72);
+  background: var(--scrim-bg);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
-/* ── Bileşen katmanı (yalnızca belirteçlerle) ─────────────────────────────── */
+@utility glass {
+  background: var(--glass-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+@utility media-badge {
+  background: var(--badge-bg);
+  color: var(--badge-ink);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* ── Bileşen katmanı ───────────────────────────────────────────────────────── */
 @layer components {
-  /* Buton: 28px, 2px yarıçap, 1px çizgi, gölge yok. Görünüm başına tek birincil. */
   .btn {
     display: inline-flex;
     align-items: center;
-    gap: calc(var(--spacing) * 2);
+    gap: calc(var(--spacing) * 1.75);
     height: var(--spacing-control);
     padding-inline: calc(var(--spacing) * 3);
     border: 1px solid var(--color-line);
-    border-radius: var(--radius-xs);
-    background: transparent;
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
     color: var(--color-ink);
     font-size: var(--text-sm);
+    font-weight: 500;
     line-height: 1;
     white-space: nowrap;
+    cursor: pointer;
     transition: background-color var(--default-transition-duration) var(--ease-out),
-      border-color var(--default-transition-duration) var(--ease-out);
+      border-color var(--default-transition-duration) var(--ease-out),
+      color var(--default-transition-duration) var(--ease-out),
+      transform 120ms var(--ease-out);
   }
   .btn:hover {
     background: var(--color-raised);
     border-color: var(--color-line-strong);
   }
+  .btn:active {
+    transform: scale(0.98);
+  }
   .btn:disabled {
     color: var(--color-ink-3);
+    opacity: 0.6;
     pointer-events: none;
   }
   .btn-primary {
-    background: var(--color-ink);
-    border-color: var(--color-ink);
-    color: var(--color-canvas);
+    background: var(--color-accent);
+    border-color: var(--color-accent);
+    color: var(--color-accent-ink);
   }
   .btn-primary:hover {
-    background: var(--color-ink-2);
-    border-color: var(--color-ink-2);
+    background: var(--color-accent-hover);
+    border-color: var(--color-accent-hover);
   }
   .btn-ghost {
+    background: transparent;
+    border-color: transparent;
+  }
+  .btn-ghost:hover {
+    background: var(--color-raised);
     border-color: transparent;
   }
 
-  /* Giriş: odakta halka değil, kenarlığın kendisi kehribar olur (düzen kaymaz) */
   .input {
     height: var(--spacing-control);
-    padding-inline: calc(var(--spacing) * 2);
+    padding-inline: calc(var(--spacing) * 2.5);
     border: 1px solid var(--color-line);
-    border-radius: var(--radius-xs);
+    border-radius: var(--radius-sm);
     background: var(--color-raised);
     color: var(--color-ink);
     font-size: var(--text-sm);
+    transition: border-color var(--default-transition-duration) var(--ease-out),
+      background-color var(--default-transition-duration) var(--ease-out);
   }
   .input:hover {
     border-color: var(--color-line-strong);
   }
   .input:focus-visible {
     outline: none;
-    border-color: var(--color-amber);
+    border-color: var(--color-accent);
   }
   .input::placeholder {
     color: var(--color-ink-3);
   }
 
-  /* Küçük resim hücresi: sanal kaydırma tarafından mutlak konumlandırılır */
+  /* Küçük resim hücresi: yumuşak köşeler ve zarif hover/seçim animasyonu */
   .tile {
     position: absolute;
     top: 0;
     left: 0;
     overflow: hidden;
+    border-radius: var(--radius-xs);
     background: var(--color-raised);
     contain: strict;
     will-change: transform;
+    transition: box-shadow var(--default-transition-duration) var(--ease-out);
   }
   .tile > img {
     display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
+    transition: transform 240ms var(--ease-out), opacity 220ms var(--ease-out);
+  }
+  .tile:hover > img {
+    transform: scale(1.025);
+  }
+  .tile[data-marked="true"] > img {
+    transform: scale(0.94);
+    border-radius: var(--radius-xs);
   }
 
-  /* Yedekleme mikro durum ikonu: 5×5px, 1px çizgi, sağ alt köşe, 4px içeride.
-     data-sync: local | queued | synced | error | offline */
+  /* Yedekleme mikro durum ikonu: sağ alt köşede yumuşak nokta */
   .sync-dot {
     position: absolute;
-    right: var(--spacing);
-    bottom: var(--spacing);
-    width: 5px;
-    height: 5px;
+    right: 6px;
+    bottom: 6px;
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-full);
     border: 1px solid var(--color-ink-3);
     background: transparent;
+    opacity: 0.75;
   }
   .sync-dot[data-sync="queued"] {
     border-color: var(--color-amber);
   }
   .sync-dot[data-sync="synced"] {
-    border-color: var(--color-ink);
-    background: var(--color-ink);
+    border-color: var(--color-emerald);
+    background: var(--color-emerald);
   }
   .sync-dot[data-sync="error"] {
     border-color: var(--color-amber);
     background: var(--color-amber);
   }
-  /* Kütüphane çevrimdışı: kutunun içinden geçen çapraz 1px çizgi */
   .sync-dot[data-sync="offline"]::after {
     content: "";
     position: absolute;
     top: 50%;
     left: 50%;
-    width: 7px;
+    width: 8px;
     height: 1px;
     background: var(--color-ink-3);
     transform: translate(-50%, -50%) rotate(-45deg);
@@ -370,26 +443,18 @@
     display: none;
   }
 
-  /* Renk etiketi karesi: 6×6px, sol alt */
-  .label-dot {
-    position: absolute;
-    left: var(--spacing);
-    bottom: var(--spacing);
-    width: 6px;
-    height: 6px;
-  }
-
-  /* Komut paleti: düz yüzey, 1px çizgi, 4px yarıçap, gölge ve blur yok */
+  /* Komut paleti: zarif yüzen kart */
   .palette {
     width: var(--spacing-palette);
     max-width: calc(100vw - 32px);
-    margin-top: 18vh;
+    margin-top: 14vh;
     border: 1px solid var(--color-line);
-    border-radius: var(--radius-sm);
-    background: var(--color-raised);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-lg);
   }
 
-  /* Durum çubuğu: 24px, monospace, tabular rakamlar */
+  /* Durum çubuğu */
   .statusbar {
     height: var(--spacing-statusbar);
     padding-inline: calc(var(--spacing) * 3);
@@ -403,7 +468,6 @@
     white-space: nowrap;
   }
 
-  /* Denetçi (EXIF) satırı: etiket grotesk, değer monospace sağa hizalı */
   .kv {
     display: grid;
     grid-template-columns: 1fr auto;

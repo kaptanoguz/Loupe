@@ -6,8 +6,12 @@
 
 export type View =
   | { kind: "all" }
+  | { kind: "explore" }
   | { kind: "favorites" }
   | { kind: "videos" }
+  | { kind: "archived" }
+  | { kind: "trash" }
+  | { kind: "duplicates" }
   | { kind: "library"; id: number }
   | { kind: "events" }
   | { kind: "people" }
@@ -17,13 +21,24 @@ export type View =
   | { kind: "search"; query: SearchQuery }
   | { kind: "person"; id: number }
   | { kind: "cluster"; id: number }
-  | { kind: "event"; id: number };
+  | { kind: "event"; id: number }
+  | { kind: "memory"; ids: number[] };
 
-export type ViewKey = "all" | "favorites" | "videos" | "events" | "people" | "places";
+export type ViewKey =
+  | "all"
+  | "explore"
+  | "favorites"
+  | "videos"
+  | "events"
+  | "people"
+  | "places"
+  | "duplicates"
+  | "archived"
+  | "trash";
 
 /** Tarih sıralamalarında bölümleme; `none` tek bölüm. */
 export type Grouping = "day" | "month" | "year" | "none";
-export type SortKey = "taken" | "added" | "name" | "size" | "rating";
+export type SortKey = "taken" | "added" | "name" | "size";
 export type SortDir = "desc" | "asc";
 
 /** Fotoğraf görünümünün dizilişi (görünümler arasında ortak, kalıcı). */
@@ -48,21 +63,19 @@ export interface Section {
   count: number;
 }
 
-export type ColorLabel = "red" | "yellow" | "green" | "blue" | "purple";
 export type SyncState = "local" | "queued" | "synced" | "error" | "offline";
 
 export interface TileItem {
   id: number;
   hash: string;
   aspect: number;
-  rating: number;
-  label: ColorLabel | null;
   favorite: boolean;
-  flag: "none" | "pick" | "reject";
-  raw: string | null;
+  archived: boolean;
+  trashed: boolean;
   video: boolean;
   /** Video süresi (ms). */
   durationMs: number | null;
+  /** `takenAtUtc`: milisaniye veya saniye (çekirdek milisaniye döndürür). */
   sync: SyncState;
   takenAtUtc: number;
   tzOffsetMin: number | null;
@@ -73,17 +86,6 @@ export interface TimelineSlice {
   offset: number;
   sections: Section[];
   items: TileItem[];
-}
-
-export interface Histogram {
-  bins: number;
-  luma: number[];
-  red: number[];
-  green: number[];
-  blue: number[];
-  shadowsClippedPermille: number;
-  highlightsClippedPermille: number;
-  source: "sm" | "md";
 }
 
 export interface GpsDto {
@@ -108,10 +110,14 @@ export interface SyncTargetDto {
   state: "local_only" | "queued" | "uploading" | "synced" | "conflict" | "error" | "remote_deleted";
   encryption: "none" | "age";
   keyFingerprint: string | null;
-  remoteChecksumAlgo: string | null;
   uploadedAt: number | null;
-  lastVerifiedAt: number | null;
-  lastErrorCode: string | null;
+}
+
+export interface InspectorPersonDto {
+  personId: number | null;
+  clusterId: number | null;
+  name: string | null;
+  face: FaceRef;
 }
 
 export interface InspectorDetail {
@@ -124,52 +130,38 @@ export interface InspectorDetail {
   libraryName: string;
   libraryOnline: boolean;
   fileType: string;
-  rawFormat: string | null;
   mime: string;
   sizeBytes: number;
   width: number | null;
   height: number | null;
-  megapixels: number | null;
+  durationMs: number | null;
   takenAtUtc: number;
   tzOffsetMin: number | null;
   takenLocal: string;
-  takenSource: string;
-  cameraMake: string | null;
-  cameraModel: string | null;
-  lensModel: string | null;
-  focalLength: string | null;
-  aperture: string | null;
-  exposure: string | null;
-  iso: number | null;
+  device: string | null;
   gps: GpsDto | null;
   place: PlaceDto | null;
-  rating: number;
-  label: ColorLabel | null;
   favorite: boolean;
-  flag: string;
-  sidecarDirty: boolean;
-  verifyState: string;
-  lastVerifiedAt: number;
-  importedAt: number;
-  placement: string;
+  archived: boolean;
+  trashedAt: number | null;
+  description: string;
+  people: InspectorPersonDto[];
+  albums: AlbumDto[];
   sync: SyncTargetDto[];
-  histogram: Histogram | null;
 }
 
-export interface CullRequest {
+export interface MediaPatchRequest {
   ids: number[];
-  rating?: number;
-  /** `none` etiketi kaldırır. */
-  label?: ColorLabel | "none";
   favorite?: boolean;
+  archived?: boolean;
+  description?: string;
 }
 
-export interface CullResult {
+export interface MediaPatchResult {
   id: number;
-  rating: number;
-  label: ColorLabel | null;
   favorite: boolean;
-  sidecar: "written" | "pending" | "failed";
+  archived: boolean;
+  description: string;
 }
 
 export interface LibraryDto {
@@ -199,7 +191,7 @@ export interface ImportRequest {
   libraryId: number;
   source: string;
   mode: ImportMode;
-  /** Bu aktarıma özel klasör düzeni (ör. `iPhone/{yyyy}/{mm}`); yoksa kütüphanenin varsayılanı. */
+  /** Bu aktarıma özel klasör düzeni (ör. `Telefon/{yyyy}/{mm}`); yoksa kütüphanenin varsayılanı. */
   layout?: string | null;
 }
 
@@ -211,7 +203,7 @@ export interface LibraryPatch {
   primary?: boolean;
 }
 
-/** Çöp Kutusu'na taşıma sonucu; taşınamayanlar katalogda kalır. */
+/** Kalıcı silme / sistem Çöp Kutusu'na taşıma sonucu. */
 export interface TrashResultDto {
   trashed: number;
   /** Sistem Çöp Kutusu kurulamayan diskte `.loupe/trash/` klasörüne taşınanlar. */
@@ -220,10 +212,58 @@ export interface TrashResultDto {
   failed: { id: number; reason: string }[];
 }
 
-/** Kabloyla bağlı iPhone: `dcim` içe aktarma kaynağıdır. */
-export interface IphoneDto {
-  udid: string;
+export type PhoneKind = "android" | "iphone";
+
+export interface PhoneFolderDto {
+  label: string;
+  path: string;
+}
+
+/** USB ile bağlı Android (MTP/PTP/USB depolama) veya iPhone (AFC). */
+export interface PhoneDto {
+  id: string;
+  kind: PhoneKind;
+  name: string;
   dcim: string;
+  folders: PhoneFolderDto[];
+}
+
+export interface MemoryCardDto {
+  year: number;
+  yearsAgo: number;
+  month: number;
+  day: number;
+  count: number;
+  coverHash: string;
+  mediaIds: number[];
+}
+
+export interface PlacePinDto {
+  locationId: number | null;
+  name: string;
+  country: string;
+  lat: number;
+  lon: number;
+  count: number;
+  coverHash: string;
+}
+
+export interface DuplicateItemDto {
+  id: number;
+  hash: string;
+  fileName: string;
+  sizeBytes: number;
+  width: number | null;
+  height: number | null;
+  takenAtUtc: number;
+  favorite: boolean;
+  distance: number;
+}
+
+export interface DuplicateGroupDto {
+  id: number;
+  recommendedId: number;
+  items: DuplicateItemDto[];
 }
 
 export interface ImportSessionDto {
@@ -309,6 +349,8 @@ export interface StatusDto {
   ai: AiStatusDto;
   /** Süren "Kütüphaneyi Doğrula" sayısı. */
   verifying: number;
+  /** Otomatik algılanan bağlı USB telefonlar (Android / iPhone). */
+  phones: PhoneDto[];
 }
 
 /** Rust `AppError` serileştirmesi. */
@@ -318,31 +360,26 @@ export interface AppErrorDto {
 }
 
 export type ThumbSize = "sm" | "md" | "lg";
-/** `orig`: tam çözünürlük (RAW gömülü önizleme ya da yönü düzeltilmiş özgün). */
+/** `orig`: tam çözünürlük görüntü ya da Range destekli video akışı. */
 export type ImageSize = ThumbSize | "orig";
 
 // ───────────────────────────── arama paleti ─────────────────────────────
 
-/**
- * `loupe_search::SearchQuery` (alanlar snake_case). Arayüz bunu kurmaz:
- * paletin döndürdüğü sorgu görünüme ve akıllı albüme olduğu gibi geçer.
- */
 export interface SearchQuery {
   persons?: { ids: number[]; mode?: "all" | "any" } | null;
   place?: Record<string, unknown> | null;
   time?: { from_utc?: number | null; to_utc?: number | null; year?: number | null; month?: number | null; day?: number | null } | null;
   event_id?: number | null;
-  min_rating?: number | null;
   favorite?: boolean | null;
-  color_labels?: string[];
+  archived?: boolean | null;
+  video?: boolean | null;
   camera_model?: string | null;
-  lens_model?: string | null;
   text?: string | null;
   limit?: number | null;
-  sort?: "relevance" | "taken_desc" | "taken_asc" | "rating_desc";
+  sort?: "relevance" | "taken_desc" | "taken_asc";
 }
 
-export type ChipKind = "person" | "place" | "event" | "rating" | "color" | "camera" | "lens" | "year" | "favorite";
+export type ChipKind = "person" | "place" | "event" | "camera" | "year" | "favorite" | "archived" | "video";
 
 export interface Chip {
   kind: ChipKind;

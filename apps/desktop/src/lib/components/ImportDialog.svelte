@@ -1,15 +1,18 @@
 <script lang="ts" module>
-  /** İçe aktarma kaynağı: seçilen klasör ya da kabloyla bağlı iPhone. */
-  export interface ImportSource {
-    kind: "folder" | "iphone";
-    path: string;
-  }
+  import type { PhoneDto } from "../api/types";
+
+  /** İçe aktarma kaynağı: seçilen klasör ya da USB ile bağlı Android / iPhone. */
+  export type ImportSource =
+    | { kind: "folder"; path: string }
+    | { kind: "phone"; phone: PhoneDto; path: string };
 </script>
 
 <script lang="ts">
   import FolderOpen from "@lucide/svelte/icons/folder-open";
   import Import from "@lucide/svelte/icons/import";
+  import Smartphone from "@lucide/svelte/icons/smartphone";
   import { onMount } from "svelte";
+  import { fade, scale } from "svelte/transition";
 
   import type { ImportMode, ImportRequest, LibraryDto } from "../api/types";
   import { t } from "../i18n";
@@ -19,7 +22,6 @@
   interface Props {
     catalog: Catalog;
     source: ImportSource;
-    /** Klasör kaynağını değiştir (yerel seçici). */
     onPickSource: () => Promise<string | null>;
     onStart: (req: ImportRequest) => Promise<void>;
   }
@@ -43,25 +45,30 @@
   let mode = $state<ImportMode>("copy");
   let busy = $state(false);
 
-  const iphone = $derived(source.kind === "iphone");
+  const isPhone = $derived(source.kind === "phone");
+  const phone = $derived(source.kind === "phone" ? source.phone : null);
+  const defaultPhoneSub = $derived(phone ? (phone.kind === "iphone" ? "iPhone" : "Android") : "");
+  const storageKey = $derived(phone ? `phone:${phone.kind}` : "folder");
   const target = $derived(targets.find((l) => l.id === libraryId));
   const layout = $derived(joinLayout(sub, date));
   const problem = $derived(layoutError(layout));
-  const sample = $derived(iphone ? "IMG_1234.HEIC" : "DSC_0412.JPG");
+  const sample = $derived(
+    phone ? (phone.kind === "iphone" ? "IMG_1234.HEIC" : "PXL_20250814.JPG") : "DSC_0412.JPG",
+  );
 
   function loadSub(): string {
     try {
       const all = JSON.parse(localStorage.getItem(SUB_KEY) ?? "{}") as Record<string, string>;
-      return all[source.kind] ?? (iphone ? "iPhone" : "");
+      return all[storageKey] ?? defaultPhoneSub;
     } catch {
-      return iphone ? "iPhone" : "";
+      return defaultPhoneSub;
     }
   }
 
   function saveSub(): void {
     try {
       const all = JSON.parse(localStorage.getItem(SUB_KEY) ?? "{}") as Record<string, string>;
-      all[source.kind] = sub.trim();
+      all[storageKey] = sub.trim();
       localStorage.setItem(SUB_KEY, JSON.stringify(all));
     } catch {
       // Bir sonraki pencerede varsayılan gelir.
@@ -73,8 +80,8 @@
     const lib = targets.find((l) => l.id === id);
     if (!lib) return;
     date = splitLayout(lib.layoutTemplate).date || "{yyyy}/{mm}/{dd}";
-    // Telefondan taşıma yok: iPhone'dan hiçbir şey silinmez.
-    mode = iphone ? "copy" : lib.defaultImportMode;
+    // Telefondan taşıma yok: telefondaki fotoğraflara dokunulmaz.
+    mode = isPhone ? "copy" : lib.defaultImportMode;
   }
 
   onMount(() => {
@@ -117,30 +124,59 @@
   }
 </script>
 
-<div class="scrim fixed inset-0 z-30 flex items-center justify-center" role="presentation" onmousedown={onscrim}>
+<div
+  class="scrim fixed inset-0 z-30 flex items-center justify-center"
+  role="presentation"
+  onmousedown={onscrim}
+  transition:fade={{ duration: 150 }}
+>
   <div
-    class="flex w-[560px] max-w-[calc(100vw-32px)] flex-col gap-4 rounded-sm border border-line bg-surface p-4"
+    class="flex w-[560px] max-w-[calc(100vw-32px)] flex-col gap-4 rounded-2xl border border-line bg-surface p-5 shadow-lg"
     role="dialog"
     aria-label={t("import.label")}
     aria-modal="true"
     tabindex="-1"
     {onkeydown}
+    transition:scale={{ start: 0.96, duration: 160 }}
   >
-    <h1 class="flex items-center gap-2 text-sm font-medium text-ink">
-      <Import size={14} strokeWidth={1.5} />{iphone ? t("import.fromIphone") : t("import.fromFolder")}
+    <h1 class="flex items-center gap-2 text-base font-semibold text-ink">
+      {#if phone}
+        <Smartphone size={16} strokeWidth={1.75} class="text-accent" />
+        {t("import.fromPhone", { name: phone.name })}
+      {:else}
+        <Import size={16} strokeWidth={1.75} class="text-accent" />
+        {t("import.fromFolder")}
+      {/if}
     </h1>
+
+    {#if phone && phone.folders.length > 1}
+      <section class="flex flex-col gap-1.5">
+        <span class="label">{t("import.folderPick")}</span>
+        <div class="flex flex-wrap gap-1.5">
+          {#each phone.folders as f (f.path)}
+            <button
+              class="btn h-7 rounded-full px-3 text-xs {path === f.path ? 'border-accent bg-accent-soft text-accent' : 'text-ink-2'}"
+              aria-pressed={path === f.path}
+              onclick={() => (path = f.path)}
+            >
+              {f.label}
+            </button>
+          {/each}
+        </div>
+      </section>
+    {/if}
 
     <section class="flex flex-col gap-1">
       <span class="label">{t("insp.source")}</span>
       <div class="flex items-center gap-2">
         <span class="data min-w-0 flex-1 truncate text-xs text-ink-2" title={path}>{path || t("import.notChosen")}</span>
-        {#if !iphone}
-          <button class="btn h-6" onclick={changeSource}><FolderOpen size={12} strokeWidth={1.5} />{t("import.change")}</button>
+        {#if !isPhone}
+          <button class="btn h-7 text-xs" onclick={changeSource}><FolderOpen size={12} strokeWidth={1.75} />{t("import.change")}</button>
         {/if}
       </div>
-      {#if iphone}
+      {#if isPhone}
         <p class="text-2xs text-ink-3">
-          {t("import.iphoneHint")}
+          {t("import.phoneHint")}
         </p>
       {/if}
     </section>
@@ -169,16 +205,16 @@
         id="import-sub"
         class="input"
         bind:value={sub}
-        placeholder={iphone ? "iPhone" : t("import.subPlaceholder")}
+        placeholder={isPhone ? defaultPhoneSub : t("import.subPlaceholder")}
       />
     </section>
 
-    <section class="flex flex-col gap-1">
+    <section class="flex flex-col gap-1.5">
       <span class="label">{t("import.layout")}</span>
-      <div class="flex gap-1">
+      <div class="flex gap-1.5">
         {#each DATE_PATTERNS as p (p.value)}
           <button
-            class="btn h-6 flex-1 px-1 {date === p.value ? 'border-amber text-ink' : 'text-ink-2'}"
+            class="btn h-7 flex-1 justify-center px-2 text-xs {date === p.value ? 'border-accent bg-accent-soft text-accent' : 'text-ink-2'}"
             aria-pressed={date === p.value}
             onclick={() => (date = p.value)}>{p.label}</button
           >
@@ -186,15 +222,15 @@
       </div>
     </section>
 
-    <section class="flex flex-col gap-1">
+    <section class="flex flex-col gap-1.5">
       <span class="label">{t("import.mode")}</span>
-      {#if iphone}
-        <p class="text-xs text-ink-2">{t("import.iphoneMode")}</p>
+      {#if isPhone}
+        <p class="text-xs text-ink-2">{t("import.phoneMode")}</p>
       {:else}
-        <div class="flex gap-1">
+        <div class="flex gap-1.5">
           {#each MODES as m (m.key)}
             <button
-              class="btn h-6 flex-1 {mode === m.key ? 'border-amber text-ink' : 'text-ink-2'}"
+              class="btn h-7 flex-1 justify-center text-xs {mode === m.key ? 'border-accent bg-accent-soft text-accent' : 'text-ink-2'}"
               aria-pressed={mode === m.key}
               title={m.hint}
               onclick={() => (mode = m.key)}>{m.name}</button

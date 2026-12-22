@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Archive from "@lucide/svelte/icons/archive";
+  import ArchiveRestore from "@lucide/svelte/icons/archive-restore";
   import BookmarkPlus from "@lucide/svelte/icons/bookmark-plus";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import FolderOpen from "@lucide/svelte/icons/folder-open";
@@ -7,8 +9,10 @@
   import Minus from "@lucide/svelte/icons/minus";
   import Play from "@lucide/svelte/icons/play";
   import Presentation from "@lucide/svelte/icons/presentation";
-  import Trash from "@lucide/svelte/icons/trash";
+  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
+  import Trash2 from "@lucide/svelte/icons/trash-2";
   import { onMount, type Component } from "svelte";
+  import { fade, scale } from "svelte/transition";
 
   import { count } from "../format";
   import { t } from "../i18n";
@@ -34,15 +38,45 @@
   const ids = $derived(catalog.targetIds());
   const many = $derived(ids.length > 1);
   const fav = $derived(catalog.allFavorite(ids));
+  const arch = $derived(catalog.allArchived(ids));
   const album = $derived(catalog.view.kind === "album");
+  const inTrash = $derived(catalog.view.kind === "trash");
 
   const entries = $derived.by((): Entry[][] => {
     if (!item) return [];
     const it = item;
+    if (inTrash) {
+      return [
+        [
+          {
+            label: many ? t("menu.restoreMany", { n: count(ids.length) }) : t("menu.restore"),
+            icon: RotateCcw,
+            run: () => catalog.restore(ids),
+          },
+          {
+            label: many ? t("menu.purgeMany", { n: count(ids.length) }) : t("menu.purge"),
+            key: "Delete",
+            icon: Trash2,
+            danger: true,
+            run: () => {
+              catalog.overlay = "trash";
+            },
+          },
+        ],
+      ];
+    }
+
     const view: Entry[] = [];
-    if (!catalog.loupeOpen) view.push({ label: t("menu.preview"), key: t("menu.space"), icon: Maximize, run: () => {
-        catalog.loupeOpen = true;
-      } });
+    if (!catalog.loupeOpen) {
+      view.push({
+        label: t("menu.preview"),
+        key: t("menu.space"),
+        icon: Maximize,
+        run: () => {
+          catalog.loupeOpen = true;
+        },
+      });
+    }
     view.push({
       label: many ? t("menu.slideshowMarked", { n: count(ids.length) }) : t("menu.slideshowHere"),
       key: "S",
@@ -74,6 +108,18 @@
               },
             ]
           : []),
+        {
+          label: arch
+            ? many
+              ? t("menu.unarchiveMany", { n: count(ids.length) })
+              : t("menu.unarchive")
+            : many
+              ? t("menu.archiveMany", { n: count(ids.length) })
+              : t("menu.archive"),
+          key: "A",
+          icon: arch ? ArchiveRestore : Archive,
+          run: () => catalog.toggleArchive(ids),
+        },
       ],
       [
         { label: t("menu.reveal"), icon: FolderOpen, run: () => catalog.reveal(it.id) },
@@ -85,11 +131,9 @@
         {
           label: many ? t("menu.trashMany", { n: count(ids.length) }) : t("menu.trash"),
           key: "Delete",
-          icon: Trash,
+          icon: Trash2,
           danger: true,
-          run: () => {
-            catalog.overlay = "trash";
-          },
+          run: () => catalog.softTrash(ids),
         },
       ],
     ];
@@ -99,7 +143,6 @@
   let pos = $state({ left: 0, top: 0 });
 
   onMount(() => {
-    // Ekrandan taşmasın: sağ/alt kenara yakınsa imlecin soluna/üstüne açılır.
     const w = el?.offsetWidth ?? 0;
     const h = el?.offsetHeight ?? 0;
     pos = {
@@ -136,31 +179,33 @@
     e.preventDefault();
     close();
   }}
+  transition:fade={{ duration: 100 }}
 >
   <div
     bind:this={el}
-    class="fixed flex min-w-56 flex-col rounded-xs border border-line bg-raised py-1 text-sm"
+    class="glass fixed flex min-w-56 flex-col rounded-xl border border-line p-1.5 text-sm shadow-lg"
     style:left="{pos.left}px"
     style:top="{pos.top}px"
     role="menu"
     aria-label={t("menu.label")}
     tabindex="-1"
     {onkeydown}
+    transition:scale={{ start: 0.96, duration: 120 }}
   >
     {#if many}
-      <p class="px-3 py-1 text-2xs text-ink-3">{t("menu.selected", { n: count(ids.length) })}</p>
+      <p class="px-2.5 py-1 text-2xs font-medium text-ink-3">{t("menu.selected", { n: count(ids.length) })}</p>
     {/if}
     {#each entries as group, g (g)}
       {#if g > 0}<div class="my-1 border-t border-line"></div>{/if}
       {#each group as e (e.label)}
         <button
-          class="flex h-7 items-center gap-2 px-3 text-left hover:bg-line focus-visible:bg-line focus-visible:outline-none {e.danger
+          class="flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors hover:bg-raised focus-visible:bg-raised focus-visible:outline-none {e.danger
             ? 'text-amber'
             : 'text-ink'}"
           role="menuitem"
           onclick={() => choose(e)}
         >
-          <e.icon size={14} strokeWidth={1.5} class={e.icon === Heart && fav ? "fill-ink" : ""} />
+          <e.icon size={14} strokeWidth={1.75} class={e.icon === Heart && fav ? "fill-heart text-heart" : ""} />
           <span class="flex-1">{e.label}</span>
           {#if e.key}<span class="data text-2xs text-ink-3">{e.key}</span>{/if}
         </button>

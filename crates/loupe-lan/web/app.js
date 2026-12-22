@@ -11,6 +11,7 @@ import {
   TUS_VERSION,
   assetId,
   deviceNameFromUA,
+  filterMediaFiles,
   formatBytes,
   formatClock,
   formatRate,
@@ -30,6 +31,7 @@ const ui = {
   pairingHint: $("pairing-hint"),
   ready: $("view-ready"),
   files: $("files"),
+  folder: $("folder"),
   rate: $("s-rate"),
   eta: $("s-eta"),
   done: $("s-done"),
@@ -44,6 +46,7 @@ const ui = {
   conflict: $("conflict"),
   conflictName: $("conflict-name"),
   conflictAll: $("conflict-all"),
+  androidTip: $("android-tip"),
   shortcut: $("shortcut"),
   scCreate: $("sc-create"),
   scValues: $("sc-values"),
@@ -141,6 +144,11 @@ function showReady(info) {
   ui.pairing.hidden = true;
   ui.ready.hidden = false;
   ui.server.textContent = `${info.server_name} · ${info.device_name}`;
+  const plat = platformFromUA(navigator.userAgent);
+  if (ui.androidTip) {
+    ui.androidTip.hidden = false;
+    if (plat === "android") ui.androidTip.open = true;
+  }
   ui.shortcut.hidden = false;
 }
 
@@ -200,10 +208,20 @@ const state = {
 };
 
 ui.files.addEventListener("change", () => {
-  const files = Array.from(ui.files.files || []);
+  const files = filterMediaFiles(Array.from(ui.files.files || []));
   ui.files.value = "";
   if (files.length > 0) void enqueue(files);
 });
+
+if (ui.folder) {
+  ui.folder.addEventListener("change", () => {
+    const raw = Array.from(ui.folder.files || []);
+    ui.folder.value = "";
+    const files = filterMediaFiles(raw);
+    if (files.length > 0) void enqueue(files);
+    else if (raw.length > 0) ui.current.textContent = "Seçilen klasörde desteklenen fotoğraf veya video bulunamadı.";
+  });
+}
 
 ui.stop.addEventListener("click", () => {
   state.stopped = true;

@@ -10,10 +10,6 @@
     | { kind: "persons"; into: number; from: number[]; clusters: number[] }
     | { kind: "clusters"; into: number; from: number[] };
 
-  /**
-   * Seçili kartların birleştirme planı. Hedef: en çok fotoğraflı adlandırılmış
-   * kişi; hiç adlı yoksa en büyük küme. İsimsiz kümeler hedef kişiye adıyla katılır.
-   */
   export function mergePlan(cards: PersonCard[]): MergePlan | null {
     if (cards.length < 2) return null;
     const named = cards.filter((c) => c.personId !== null).sort((a, b) => b.photoCount - a.photoCount);
@@ -111,7 +107,6 @@
     });
   }
 
-  /** Değiştiren her işlem: hata durum çubuğuna, sonra liste ve kenar çubuğu yenilenir. */
   async function act(fn: () => Promise<unknown>, done?: string): Promise<void> {
     if (working) return;
     working = true;
@@ -198,14 +193,16 @@
   {@const key = cardKey(c)}
   <li>
     <button
-      class="flex w-full flex-col gap-1 p-1 text-left hover:bg-raised"
+      class="group flex w-full flex-col items-center gap-1.5 rounded-xl p-2.5 text-center transition-colors hover:bg-raised"
       class:selected={selected.includes(key)}
       onclick={(e) => pick(c, e)}
       ondblclick={() => openPhotos(c)}
       title={t("people.cardTitle")}
     >
-      <FaceThumb {catalog} face={c.cover} width={104} height={128} />
-      <span class="truncate text-sm {c.name ? 'text-ink' : 'text-ink-3'}">{c.name ?? t("people.unnamed")}</span>
+      <div class="rounded-full p-0.5 ring-2 transition-all {selected.includes(key) ? 'ring-accent' : 'ring-transparent group-hover:ring-line-strong'}">
+        <FaceThumb {catalog} face={c.cover} width={96} height={96} circle />
+      </div>
+      <span class="w-full truncate text-sm font-medium {c.name ? 'text-ink' : 'text-ink-3'}">{c.name ?? t("people.unnamed")}</span>
       <span class="data text-2xs text-ink-3">{t("status.photos", { n: count(c.photoCount) })}</span>
     </button>
   </li>
@@ -213,8 +210,8 @@
 
 <section class="flex h-full min-w-0 flex-1" aria-label={t("view.people")}>
   <div class="flex min-w-0 flex-1 flex-col">
-    <header class="flex h-toolbar shrink-0 items-center gap-3 border-b border-line px-4">
-      <h1 class="text-sm font-medium text-ink">{t("view.people")}</h1>
+    <header class="flex h-toolbar shrink-0 items-center gap-3 border-b border-line px-5">
+      <h1 class="text-base font-semibold text-ink">{t("view.people")}</h1>
       <span class="data text-2xs text-ink-3">
         {t("people.summary", { named: count(people?.named.length ?? 0), unnamed: count(people?.unnamed.length ?? 0) })}{people?.ignored
           ? t("people.ignoredCount", { n: count(people.ignored) })
@@ -237,9 +234,9 @@
       {/if}
     </header>
 
-    <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+    <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
       {#if ai?.mode === "off"}
-        <p class="mb-3 border border-line px-3 py-2 text-xs text-ink-2">
+        <p class="mb-3 rounded-lg border border-line bg-surface px-3 py-2 text-xs text-ink-2">
           {t("people.off", { reason: ai.reason ? `: ${ai.reason}` : "" })}
         </p>
       {/if}
@@ -248,13 +245,13 @@
       {/if}
       {#if people && people.named.length > 0}
         <h2 class="label pb-2">{t("people.namedHeading")}</h2>
-        <ul class="grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2 pb-4">
+        <ul class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-2 pb-5">
           {#each people.named as c (cardKey(c))}{@render card(c)}{/each}
         </ul>
       {/if}
       {#if people && people.unnamed.length > 0}
         <h2 class="label pb-2">{t("people.unnamed")}</h2>
-        <ul class="grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2">
+        <ul class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-2">
           {#each people.unnamed as c (cardKey(c))}{@render card(c)}{/each}
         </ul>
       {/if}
@@ -264,9 +261,9 @@
   {#if focused}
     {@const c = focused}
     <aside class="flex w-inspector shrink-0 flex-col border-l border-line bg-surface" aria-label={t("people.detail")}>
-      <div class="flex gap-3 border-b border-line p-3">
-        <FaceThumb {catalog} face={c.cover} width={72} height={88} />
-        <div class="flex min-w-0 flex-1 flex-col gap-2">
+      <div class="flex items-center gap-3 border-b border-line p-3.5">
+        <FaceThumb {catalog} face={c.cover} width={64} height={64} circle />
+        <div class="flex min-w-0 flex-1 flex-col gap-1.5">
           <input
             class="input w-full"
             bind:value={name}
@@ -279,7 +276,7 @@
         </div>
       </div>
       <div class="flex gap-2 border-b border-line p-3">
-        <button class="btn flex-1 justify-center" onclick={() => openPhotos(c)}>{t("people.openPhotos")}</button>
+        <button class="btn btn-primary flex-1 justify-center" onclick={() => openPhotos(c)}>{t("people.openPhotos")}</button>
         {#if c.personId === null}
           <button class="btn" onclick={() => ignore(c)} title={t("people.hideCluster")} aria-label={t("people.ignore")}>
             <EyeOff size={14} strokeWidth={1.5} />
@@ -287,18 +284,18 @@
         {/if}
       </div>
 
-      <h2 class="label px-3 pt-3 pb-2">{t("people.facesHeading")}</h2>
-      <ul class="grid min-h-0 flex-1 auto-rows-min grid-cols-3 gap-1 overflow-y-auto px-3 pb-3">
+      <h2 class="label px-3.5 pt-3 pb-2">{t("people.facesHeading")}</h2>
+      <ul class="grid min-h-0 flex-1 auto-rows-min grid-cols-3 gap-1.5 overflow-y-auto px-3.5 pb-3">
         {#each faces as f (f.faceId)}
           <li>
             <button
-              class="block"
+              class="block overflow-hidden rounded-md"
               class:selected={face === f.faceId}
               onclick={() => (face = face === f.faceId ? null : f.faceId)}
               aria-label={t("people.face", { id: f.faceId })}
               aria-pressed={face === f.faceId}
             >
-              <FaceThumb {catalog} face={f} width={80} height={96} size="md" />
+              <FaceThumb {catalog} face={f} width={82} height={82} size="md" circle={false} />
             </button>
           </li>
         {/each}

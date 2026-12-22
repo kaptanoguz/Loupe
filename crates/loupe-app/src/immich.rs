@@ -1,0 +1,370 @@
+//! Immich tarzı akıllı arşiv özellikleri:
+//! - [`memories`]: "Yıllar Önce Bugün" (Anılar) kartları.
+//! - [`places`]: İnteraktif harita ve Yerler görünümü için koordinatlı yer iğneleri.
+//! - [`duplicates`]: 64-bit algısal özet (`phash`) ve LSH şeritleriyle yakın kopya / benzer fotoğraf grupları.
+
+use std::collections::{BTreeMap, HashMap};
+
+use loupe_db::Pool;
+use serde::Serialize;
+
+use crate::AppResult;
+
+/// Benzer fotoğraf sayılması için en büyük Hamming uzaklığı (64 bit içinde ≤ 6 bit fark).
+pub const MAX_DUP_HAMMING: u32 = 6;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryCardDto {
+    pub year: i32,
+    pub years_ago: i32,
+    pub month: u32,
+    pub day: u32,
+    pub count: u32,
+    pub cover_hash: String,
+    /// Slayt gösterisi veya görünüm için bu anıdaki medya kimlikleri.
+    pub media_ids: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlacePinDto {
+    pub location_id: Option<i64>,
+    pub name: String,
+    pub country: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub count: u32,
+    pub cover_hash: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateItemDto {
+    pub id: i64,
+    pub hash: String,
+    pub file_name: String,
+    pub size_bytes: u64,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub taken_at_utc: i64,
+    pub favorite: bool,
+    /// Grup temsilcisine Hamming uzaklığı (`0` = görsel olarak neredeyse aynı).
+    pub distance: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateGroupDto {
+    pub id: usize,
+    /// En yüksek çözünürlük / favori / dosya boyutuna göre tutulması önerilen fotoğraf.
+    pub recommended_id: i64,
+    pub items: Vec<DuplicateItemDto>,
+}
+
+fn hex_of(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Yılın gün numarası (1..=366); artık yıl farkı ±3 günlük pencerede önemsizdir.
+const fn day_of_year(month: u32, day: u32) -> i32 {
+    const CUM: [i32; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+    let idx = if month >= 1 && month <= 12 { (month - 1) as usize } else { 0 };
+    CUM[idx] + (day as i32)
+}
+
+struct MemoryRow {
+    id: i64,
+    blake: Vec<u8>,
+    taken_utc: i64,
+    tz_off: Option<i32>,
+    fav: bool,
+}
+
+struct MemoryBucket {
+    cover_is_fav: bool,
+    cover_hash: String,
+    best_diff: i32,
+    month: u32,
+    day: u32,
+    media_ids: Vec<i64>,
+}
+
+/// "Yıllar Önce Bugün": geçmiş yıllarda bugünün takvim gününe (±3 gün penceresinde)
+/// denk gelen fotoğraf gruplarını en yakın yıldan eskiye doğru döndürür.
+pub fn memories(pool: &Pool, now_utc_ms: i64) -> AppResult<Vec<MemoryCardDto>> {
+    let (cur_y_i64, cur_m, cur_d) = loupe_storage::layout::civil_from_days(now_utc_ms.div_euclid(86_400_000));
+    let cur_year = i32::try_from(cur_y_i64).unwrap_or(2026);
+    let target_doy = day_of_year(cur_m, cur_d);
+
+    let rows: Vec<MemoryRow> = pool.read(|c| {
+        Ok(c.prepare_cached(
+            "SELECT id, blake3, taken_at_utc, tz_offset_min, is_favorite
+               FROM media_files
+              WHERE soft_deleted_at IS NULL AND is_archived = 0
+              ORDER BY taken_at_utc ASC, id ASC",
+        )?
+        .query_map([], |r| {
+            Ok(MemoryRow { id: r.get(0)?, blake: r.get(1)?, taken_utc: r.get(2)?, tz_off: r.get(3)?, fav: r.get(4)? })
+        })?
+        .collect::<Result<_, _>>()?)
+    })?;
+
+    let mut by_year: BTreeMap<i32, MemoryBucket> = BTreeMap::new();
+
+    for row in rows {
+        let local_ms = row.taken_utc + i64::from(row.tz_off.unwrap_or(0)) * 60_000;
+        let (y64, m, d) = loupe_storage::layout::civil_from_days(local_ms.div_euclid(86_400_000));
+        let Ok(y) = i32::try_from(y64) else { continue };
+        if y >= cur_year || y < 1970 {
+            continue;
+        }
+        let doy = day_of_year(m, d);
+        let raw_diff = (doy - target_doy).abs();
+        let diff = raw_diff.min(365 - raw_diff);
+        if diff <= 3 {
+            let hash = hex_of(&row.blake);
+            let entry = by_year.entry(y).or_insert_with(|| MemoryBucket {
+                cover_is_fav: row.fav,
+                cover_hash: hash.clone(),
+                best_diff: diff,
+                month: m,
+                day: d,
+                media_ids: Vec::new(),
+            });
+            entry.media_ids.push(row.id);
+            // Tam gün eşleşmesi ya da favori fotoğraf kapak olarak tercih edilir.
+            if (row.fav && !entry.cover_is_fav) || (row.fav == entry.cover_is_fav && diff < entry.best_diff) {
+                entry.cover_is_fav = row.fav;
+                entry.cover_hash = hash;
+                entry.best_diff = diff;
+                entry.month = m;
+                entry.day = d;
+            }
+        }
+    }
+
+    let mut out: Vec<MemoryCardDto> = by_year
+        .into_iter()
+        .rev()
+        .map(|(year, b)| MemoryCardDto {
+            year,
+            years_ago: cur_year - year,
+            month: b.month,
+            day: b.day,
+            count: u32::try_from(b.media_ids.len()).unwrap_or(u32::MAX),
+            cover_hash: b.cover_hash,
+            media_ids: b.media_ids,
+        })
+        .collect();
+    out.truncate(15);
+    Ok(out)
+}
+
+/// Harita ve Yerler sayfası için konumlu medya grupları.
+pub fn places(pool: &Pool) -> AppResult<Vec<PlacePinDto>> {
+    pool.read(|c| {
+        let mut out: Vec<PlacePinDto> = c
+            .prepare_cached(
+                "SELECT l.id,
+                        COALESCE(l.user_label, l.locality, l.admin2, l.admin1, l.country) AS place_name,
+                        l.country,
+                        AVG(COALESCE(m.gps_lat, l.lat)) AS lat,
+                        AVG(COALESCE(m.gps_lon, l.lon)) AS lon,
+                        COUNT(*) AS cnt,
+                        (SELECT m2.blake3 FROM media_files m2
+                          WHERE m2.location_id = l.id AND m2.soft_deleted_at IS NULL AND m2.is_archived = 0
+                          ORDER BY m2.is_favorite DESC, m2.taken_at_utc DESC LIMIT 1)
+                   FROM media_files m
+                   JOIN locations l ON l.id = m.location_id
+                  WHERE m.soft_deleted_at IS NULL AND m.is_archived = 0
+                  GROUP BY l.id
+                  ORDER BY cnt DESC, place_name COLLATE NOCASE",
+            )?
+            .query_map([], |r| {
+                let blake: Option<Vec<u8>> = r.get(6)?;
+                Ok(PlacePinDto {
+                    location_id: Some(r.get(0)?),
+                    name: r.get(1)?,
+                    country: r.get(2)?,
+                    lat: r.get(3)?,
+                    lon: r.get(4)?,
+                    count: u32::try_from(r.get::<_, i64>(5)?).unwrap_or(0),
+                    cover_hash: blake.as_deref().map(hex_of).unwrap_or_default(),
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+
+        // GeoNames dizini olmadan yalnızca ham EXIF GPS koordinatı taşıyan fotoğrafları da yaklaşık ızgarada grupla.
+        let unlinked: Vec<PlacePinDto> = c
+            .prepare_cached(
+                "SELECT ROUND(m.gps_lat, 1) AS rlat,
+                        ROUND(m.gps_lon, 1) AS rlon,
+                        AVG(m.gps_lat),
+                        AVG(m.gps_lon),
+                        COUNT(*) AS cnt,
+                        MIN(m.blake3)
+                   FROM media_files m
+                  WHERE m.soft_deleted_at IS NULL AND m.is_archived = 0
+                    AND m.location_id IS NULL AND m.gps_lat IS NOT NULL AND m.gps_lon IS NOT NULL
+                  GROUP BY rlat, rlon
+                  ORDER BY cnt DESC",
+            )?
+            .query_map([], |r| {
+                let lat: f64 = r.get(2)?;
+                let lon: f64 = r.get(3)?;
+                let blake: Vec<u8> = r.get(5)?;
+                Ok(PlacePinDto {
+                    location_id: None,
+                    name: format!("{lat:.2}°, {lon:.2}°"),
+                    country: String::new(),
+                    lat,
+                    lon,
+                    count: u32::try_from(r.get::<_, i64>(4)?).unwrap_or(0),
+                    cover_hash: hex_of(&blake),
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        out.extend(unlinked);
+        Ok(out)
+    })
+    .map_err(Into::into)
+}
+
+struct PhashRow {
+    id: i64,
+    hash: String,
+    file_name: String,
+    size_bytes: u64,
+    width: Option<u32>,
+    height: Option<u32>,
+    taken_at_utc: i64,
+    favorite: bool,
+    phash: u64,
+}
+
+const fn hamming(a: u64, b: u64) -> u32 {
+    (a ^ b).count_ones()
+}
+
+/// 4 × 16-bit LSH şeritleriyle `O(N)` yakın kopya tespiti (Hamming ≤ 6).
+pub fn duplicates(pool: &Pool) -> AppResult<Vec<DuplicateGroupDto>> {
+    let rows: Vec<PhashRow> = pool.read(|c| {
+        Ok(c.prepare_cached(
+            "SELECT id, blake3, original_filename, size_bytes, width, height, orientation, taken_at_utc, is_favorite, phash
+               FROM media_files
+              WHERE soft_deleted_at IS NULL AND phash IS NOT NULL
+              ORDER BY taken_at_utc DESC, id ASC",
+        )?
+        .query_map([], |r| {
+            let blake: Vec<u8> = r.get(1)?;
+            let (w, h): (Option<u32>, Option<u32>) = (r.get(4)?, r.get(5)?);
+            let orient: Option<u8> = r.get(6)?;
+            let (w, h) = if matches!(orient, Some(5..=8)) { (h, w) } else { (w, h) };
+            let phash_i64: i64 = r.get(9)?;
+            Ok(PhashRow {
+                id: r.get(0)?,
+                hash: hex_of(&blake),
+                file_name: r.get(2)?,
+                size_bytes: u64::try_from(r.get::<_, i64>(3)?).unwrap_or(0),
+                width: w,
+                height: h,
+                taken_at_utc: r.get(7)?,
+                favorite: r.get(8)?,
+                phash: u64::from_ne_bytes(phash_i64.to_ne_bytes()),
+            })
+        })?
+        .collect::<Result<_, _>>()?)
+    })?;
+
+    if rows.len() < 2 {
+        return Ok(Vec::new());
+    }
+
+    // 4 güvercin yuvası şeridi: Hamming ≤ 6 olan iki 64-bit özet en az bir 16-bit
+    // şeritte en çok 1 bit farklıdır; tam eşleşen şeritler ≤ 3 için kesin, komşu
+    // adaylar için çok hızlı ön süzgeç sağlar. Ayrıca 8 × 8-bit şerit tam eşleşmesi
+    // Hamming ≤ 7 olan tüm çiftleri %100 yakalar (Güvercin Yuvası İlkesi: 7 hata 8 kutuya dağılınca en az 1 kutu hatasızdır!).
+    let mut parent: Vec<usize> = (0..rows.len()).collect();
+    fn find_root(p: &mut [usize], mut x: usize) -> usize {
+        while p[x] != x {
+            p[x] = p[p[x]];
+            x = p[x];
+        }
+        x
+    }
+    let mut buckets: HashMap<(u8, u8), Vec<usize>> = HashMap::new();
+    for (idx, row) in rows.iter().enumerate() {
+        for band in 0..8u8 {
+            let key = (band, ((row.phash >> (u32::from(band) * 8)) & 0xFF) as u8);
+            let slot = buckets.entry(key).or_default();
+            // Çok kalabalık tekdüze kovalarda (ör. düz siyah kareler) patlamayı önle.
+            for &prev in slot.iter().rev().take(64) {
+                if hamming(row.phash, rows[prev].phash) <= MAX_DUP_HAMMING {
+                    let ra = find_root(&mut parent, idx);
+                    let rb = find_root(&mut parent, prev);
+                    if ra != rb {
+                        parent[rb] = ra;
+                    }
+                }
+            }
+            slot.push(idx);
+        }
+    }
+
+    let mut groups_map: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for i in 0..rows.len() {
+        let root = find_root(&mut parent, i);
+        groups_map.entry(root).or_default().push(i);
+    }
+
+    let mut out = Vec::new();
+    for members in groups_map.into_values() {
+        if members.len() < 2 {
+            continue;
+        }
+        // Tutulması önerilen öğe: favori > piksel sayısı > dosya boyutu > daha eski kayıt.
+        let best_idx = members
+            .iter()
+            .copied()
+            .max_by_key(|&i| {
+                let r = &rows[i];
+                let pixels = u64::from(r.width.unwrap_or(0)) * u64::from(r.height.unwrap_or(0));
+                (r.favorite, pixels, r.size_bytes, -r.id)
+            })
+            .unwrap_or(members[0]);
+        let anchor_phash = rows[best_idx].phash;
+        let mut items: Vec<DuplicateItemDto> = members
+            .into_iter()
+            .map(|i| {
+                let r = &rows[i];
+                DuplicateItemDto {
+                    id: r.id,
+                    hash: r.hash.clone(),
+                    file_name: r.file_name.clone(),
+                    size_bytes: r.size_bytes,
+                    width: r.width,
+                    height: r.height,
+                    taken_at_utc: r.taken_at_utc,
+                    favorite: r.favorite,
+                    distance: hamming(anchor_phash, r.phash),
+                }
+            })
+            .collect();
+        // Önerilen fotoğraf her zaman solda/ilk sırada görünsün.
+        items.sort_by_key(|it| (it.id != rows[best_idx].id, it.distance, it.id));
+        out.push(DuplicateGroupDto { id: out.len() + 1, recommended_id: rows[best_idx].id, items });
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hamming_distance_is_exact() {
+        assert_eq!(hamming(0b1010, 0b1010), 0);
+        assert_eq!(hamming(0b1111, 0b0000), 4);
+    }
+}

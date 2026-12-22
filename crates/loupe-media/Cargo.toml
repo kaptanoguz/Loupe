@@ -1,6 +1,6 @@
 [package]
 name = "loupe-media"
-description = "Loupe medya hattı: EXIF/metadata, koordinat ve çevrimdışı GeoNames, XMP/JSON sidecar, küçük resim motoru ve thumb:// işleyicisi"
+description = "Loupe medya hattı: EXIF/metadata, koordinat ve çevrimdışı GeoNames, küçük resim motoru ve thumb:// işleyicisi"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -21,7 +21,6 @@ http.workspace = true
 image.workspace = true
 kamadak-exif.workspace = true
 loupe-core.workspace = true
-quick-xml.workspace = true
 rstar.workspace = true
 serde.workspace = true
 serde_json.workspace = true

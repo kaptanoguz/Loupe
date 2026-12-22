@@ -9,34 +9,35 @@ import type {
   AddedLibrary,
   AiStatusDto,
   AlbumDto,
-  ModelsDto,
   Chip,
   ChipKind,
   CloudSettingsDto,
   CloudTargetDto,
   CloudTargetInput,
   CloudTargetStatusDto,
-  ColorLabel,
   ConflictPolicy,
-  CullRequest,
-  CullResult,
   DeviceDto,
+  DuplicateGroupDto,
   EncryptionDto,
   EventCard,
   FaceRef,
   ImageSize,
   ImportRequest,
   ImportSessionDto,
-  IphoneDto,
-  TrashResultDto,
   InspectorDetail,
   LibraryDto,
   LibraryPatch,
+  MediaPatchRequest,
+  MediaPatchResult,
+  MemoryCardDto,
+  ModelsDto,
   PairingQrDto,
   PaletteRequest,
   PaletteResult,
   PeopleDto,
   PersonCard,
+  PhoneDto,
+  PlacePinDto,
   RecoveryAnswer,
   RecoveryDraftDto,
   ResourceMode,
@@ -50,15 +51,23 @@ import type {
   TileItem,
   TimelineRequest,
   TimelineSlice,
+  TrashResultDto,
   VerifyRunDto,
 } from "./types";
 
 const MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 const DAYS = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
 const ASPECTS = [1.5, 1.5, 1.5, 0.667, 1.333, 1, 1.778, 0.75, 3.2];
-const RAWS = [null, null, null, "CR2", "NEF", "ARW", "DNG"];
 const SYNCS: SyncState[] = ["synced", "synced", "local", "queued", "synced", "error"];
-const LABELS: (ColorLabel | null)[] = [null, null, null, null, "red", "yellow", "green", "blue"];
+const DEVICES = ["Google Pixel 8", "Samsung Galaxy S24", "Apple iPhone 15 Pro"];
+
+const MOCK_PLACES = [
+  { id: 1, name: "Göreme, Nevşehir", locality: "Göreme", admin1: "Nevşehir", country: "Türkiye", lat: 38.6428, lon: 34.8289 },
+  { id: 2, name: "Kadıköy, İstanbul", locality: "Kadıköy", admin1: "İstanbul", country: "Türkiye", lat: 40.9901, lon: 29.0292 },
+  { id: 3, name: "Alaçatı, İzmir", locality: "Alaçatı", admin1: "İzmir", country: "Türkiye", lat: 38.2821, lon: 26.3736 },
+  { id: 4, name: "Kaş, Antalya", locality: "Kaş", admin1: "Antalya", country: "Türkiye", lat: 36.2018, lon: 29.6377 },
+  { id: 5, name: "Uzungöl, Trabzon", locality: "Uzungöl", admin1: "Trabzon", country: "Türkiye", lat: 40.6194, lon: 40.2947 },
+] as const;
 
 /** mulberry32: küçük, hızlı, tohumlanabilir. */
 function rng(seed: number): () => number {
@@ -85,6 +94,7 @@ function hexHash(r: () => number): string {
 const DAY_S = 86_400;
 const MOCK_NAMES = ["Ayşe Yılmaz", "Mehmet Kaya", "Elif Demir"];
 const BASE32 = "QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L";
+
 /** Paletin tanıdığı belirteç anahtarları (TR/EN). */
 const TOKEN_KEYS: Record<string, ChipKind> = {
   person: "person",
@@ -93,15 +103,17 @@ const TOKEN_KEYS: Record<string, ChipKind> = {
   yer: "place",
   event: "event",
   etkinlik: "event",
-  rating: "rating",
-  puan: "rating",
-  color: "color",
-  renk: "color",
   camera: "camera",
   kamera: "camera",
-  lens: "lens",
+  telefon: "camera",
+  device: "camera",
   year: "year",
   yıl: "year",
+  favorite: "favorite",
+  favori: "favorite",
+  archived: "archived",
+  arşiv: "archived",
+  video: "video",
 };
 
 interface MockFace {
@@ -115,14 +127,18 @@ interface MockCluster {
   person: number | null;
   ignored: boolean;
 }
+
 /** 2025-10-24 12:00 UTC */
 const NEWEST = 1_761_307_200;
 
 export class MockBackend implements Backend {
   readonly items: TileItem[] = [];
+  phones: PhoneDto[] = [];
+  private descriptions = new Map<number, string>();
+  private purgedIds = new Set<number>();
   private libraries: LibraryDto[];
   private albums: SmartAlbumDto[] = [
-    { id: 1, name: "5 yıldız RAW", pinned: true },
+    { id: 1, name: "Favori Anılar", pinned: true },
     { id: 2, name: "Yedeklenmemiş", pinned: false },
   ];
   private persons = new Map<number, string>();
@@ -150,22 +166,32 @@ export class MockBackend implements Backend {
     const r = rng(seed);
     let t = NEWEST;
     for (let i = 0; i < count; i++) {
-      // Günde ortalama ~12 fotoğraf, ara sıra boş günler.
       t -= Math.floor(r() * 7200) + (r() < 0.08 ? DAY_S * Math.ceil(r() * 3) : 0);
       this.items.push({
         id: i + 1,
         hash: hexHash(r),
         aspect: pick(r, ASPECTS),
-        rating: r() < 0.3 ? Math.ceil(r() * 5) : 0,
-        label: pick(r, LABELS),
-        favorite: r() < 0.06,
-        flag: "none",
-        raw: pick(r, RAWS),
-        video: r() < 0.02,
+        favorite: r() < 0.08,
+        archived: false,
+        trashed: false,
+        video: r() < 0.03 || (count >= 10 && i === 5),
         durationMs: null,
         sync: pick(r, SYNCS),
         takenAtUtc: t,
         tzOffsetMin: 180,
+      });
+    }
+    // "Yıllar Önce Bugün" kartları için son birkaç öğeyi NEWEST gününün 1 ve 2 yıl öncesine tarihle (kronolojik sıra bozulmaz).
+    if (count >= 20) {
+      const base = new Date(NEWEST * 1000);
+      const y1 = Math.floor(Date.UTC(base.getUTCFullYear() - 1, base.getUTCMonth(), base.getUTCDate(), 11, 30) / 1000);
+      const y2 = Math.floor(Date.UTC(base.getUTCFullYear() - 2, base.getUTCMonth(), base.getUTCDate(), 15, 10) / 1000);
+      const tail = this.items.slice(-6);
+      tail.slice(0, 3).forEach((it, k) => {
+        it.takenAtUtc = y1 - k * 1200;
+      });
+      tail.slice(3, 6).forEach((it, k) => {
+        it.takenAtUtc = y2 - k * 1200;
       });
     }
     for (const it of this.items) if (it.video) it.durationMs = 5000 + (it.id % 60) * 1000;
@@ -241,6 +267,14 @@ export class MockBackend implements Backend {
     ];
   }
 
+  private placeFor(id: number) {
+    return MOCK_PLACES[id % MOCK_PLACES.length]!;
+  }
+
+  private activeItems(): TileItem[] {
+    return this.items.filter((i) => !this.purgedIds.has(i.id) && !i.trashed && !i.archived);
+  }
+
   private seedPeople(r: () => number): void {
     if (this.items.length === 0) return;
     let face = 1;
@@ -267,8 +301,8 @@ export class MockBackend implements Backend {
 
   private eventCard(id: number, title: string, locked: boolean, origin: "auto" | "manual"): EventCard {
     const ids = this.eventMedia.get(id) ?? [];
-    const media = ids.map((m) => this.items[m - 1]).filter((x): x is TileItem => x !== undefined);
-    const times = media.map((m) => m.takenAtUtc);
+    const media = ids.map((m) => this.items[m - 1]).filter((x): x is TileItem => x !== undefined && !x.trashed && !this.purgedIds.has(x.id));
+    const times = media.length > 0 ? media.map((m) => m.takenAtUtc) : [NEWEST];
     const start = Math.min(...times);
     const end = Math.max(...times);
     const d0 = new Date(start * 1000);
@@ -302,17 +336,26 @@ export class MockBackend implements Backend {
   }
 
   private viewItems(req: TimelineRequest): TileItem[] {
+    const live = this.items.filter((i) => !this.purgedIds.has(i.id));
     switch (req.view.kind) {
+      case "trash":
+        return live.filter((i) => i.trashed);
+      case "archived":
+        return live.filter((i) => !i.trashed && i.archived);
       case "favorites":
-        return this.items.filter((i) => i.favorite);
+        return live.filter((i) => !i.trashed && !i.archived && i.favorite);
       case "videos":
-        return this.items.filter((i) => i.video);
+        return live.filter((i) => !i.trashed && !i.archived && i.video);
+      case "memory": {
+        const set = new Set(req.view.ids);
+        return live.filter((i) => !i.trashed && set.has(i.id));
+      }
       case "album": {
         const ids = this.albumMedia.get(req.view.id) ?? new Set<number>();
-        return this.items.filter((i) => ids.has(i.id));
+        return live.filter((i) => !i.trashed && ids.has(i.id));
       }
       case "library":
-        return req.view.id === 1 ? this.items : [];
+        return req.view.id === 1 ? live.filter((i) => !i.trashed && !i.archived) : [];
       case "search":
         return this.searchItems(req.view.query);
       case "person":
@@ -322,26 +365,23 @@ export class MockBackend implements Backend {
           this.clusters.filter((c) => (v.kind === "person" ? c.person === v.id : c.id === v.id)).map((c) => c.id),
         );
         const ids = new Set(this.faces.filter((f) => clusters.has(f.cluster)).map((f) => f.mediaId));
-        return this.items.filter((i) => ids.has(i.id));
+        return live.filter((i) => !i.trashed && !i.archived && ids.has(i.id));
       }
       case "event": {
         const ids = new Set(this.eventMedia.get(req.view.id) ?? []);
-        return this.items.filter((i) => ids.has(i.id));
+        return live.filter((i) => !i.trashed && !i.archived && ids.has(i.id));
       }
       default:
-        return this.items;
+        return live.filter((i) => !i.trashed && !i.archived);
     }
   }
 
   async timelineSlice(req: TimelineRequest): Promise<TimelineSlice> {
     const all = this.viewItems(req).slice();
-    // Örnek veride eklenme sırası = kimlik; ad ve boyut kimlikten türetilir.
     const value = (it: TileItem): number =>
-      req.sort === "rating" ? it.rating : req.sort === "taken" ? it.takenAtUtc : req.sort === "size" ? (it.id * 7919) % 1000 : it.id;
+      req.sort === "taken" ? it.takenAtUtc : req.sort === "size" ? (it.id * 7919) % 1000 : it.id;
     const sign = req.dir === "asc" ? 1 : -1;
-    all.sort((a, b) =>
-      req.sort === "rating" ? b.rating - a.rating || b.takenAtUtc - a.takenAtUtc : sign * (value(a) - value(b)) || sign * (a.id - b.id),
-    );
+    all.sort((a, b) => sign * (value(a) - value(b)) || sign * (a.id - b.id));
     const dated = req.sort === "taken" || req.sort === "added";
     const sections: Section[] = [];
     for (let i = 0; i < all.length; i++) {
@@ -350,10 +390,7 @@ export class MockBackend implements Backend {
       let key: string;
       let title: string;
       let subtitle: string | null = null;
-      if (req.sort === "rating") {
-        key = `r${it.rating}`;
-        title = it.rating === 0 ? "Puansız" : `${it.rating} yıldız`;
-      } else if (!dated || req.grouping === "none") {
+      if (!dated || req.grouping === "none") {
         key = "all";
         title = req.sort === "name" ? "Ada göre" : req.sort === "size" ? "Boyuta göre" : "Tümü";
       } else if (req.grouping === "year") {
@@ -388,61 +425,62 @@ export class MockBackend implements Backend {
 
   async inspectorDetail(id: number): Promise<InspectorDetail> {
     const it = this.items[id - 1];
-    if (!it) throw Object.assign(new Error("medya bulunamadı"), { code: "NOT_FOUND" });
-    const r = rng(id);
-    const w = 6000;
+    if (!it || this.purgedIds.has(id)) throw Object.assign(new Error("medya bulunamadı"), { code: "NOT_FOUND" });
+    const w = 4032;
     const h = Math.round(w / it.aspect);
-    const bins = 64;
-    const curve = (shift: number) =>
-      Array.from({ length: bins }, (_, i) => Math.round(1000 * Math.exp(-(((i - 30 - shift) / 12) ** 2)) + r() * 60));
     const d = new Date((it.takenAtUtc + 180 * 60) * 1000);
     const pad = (n: number) => String(n).padStart(2, "0");
-    const ext = it.raw ?? "JPG";
+    const ext = it.video ? "MP4" : "JPG";
+    const place = this.placeFor(id);
+    const people = this.faces
+      .filter((f) => f.mediaId === id)
+      .map((f) => {
+        const cl = this.clusters.find((c) => c.id === f.cluster);
+        const pid = cl?.person ?? null;
+        return {
+          personId: pid,
+          clusterId: cl?.id ?? null,
+          name: pid !== null ? (this.persons.get(pid) ?? null) : null,
+          face: this.faceRef(f),
+        };
+      });
+    const albums = this.manual
+      .filter((a) => this.albumMedia.get(a.id)?.has(id))
+      .map((a) => ({ ...a, mediaCount: this.albumMedia.get(a.id)?.size ?? 0 }));
     return {
       id,
       hash: it.hash,
-      fileName: `DSCF${String(id).padStart(4, "0")}.${ext}`,
-      originalFilename: `DSCF${String(id).padStart(4, "0")}.${ext}`,
-      relPath: `${d.getUTCFullYear()}/${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())}/DSCF${String(id).padStart(4, "0")}.${ext}`,
-      path: `/home/oguz/Resimler/Loupe/${d.getUTCFullYear()}/${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())}/DSCF${String(id).padStart(4, "0")}.${ext}`,
+      fileName: `IMG_${String(id).padStart(4, "0")}.${ext}`,
+      originalFilename: `IMG_${String(id).padStart(4, "0")}.${ext}`,
+      relPath: `${d.getUTCFullYear()}/${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())}/IMG_${String(id).padStart(4, "0")}.${ext}`,
+      path: `/home/oguz/Resimler/Loupe/${d.getUTCFullYear()}/${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())}/IMG_${String(id).padStart(4, "0")}.${ext}`,
       libraryName: "Fotoğraflar",
       libraryOnline: true,
-      fileType: it.raw ? "raw" : "image",
-      rawFormat: it.raw,
-      mime: it.raw ? "image/x-raw" : "image/jpeg",
-      sizeBytes: it.raw ? 26_418_112 : 8_204_331,
+      fileType: it.video ? "video" : "image",
+      mime: it.video ? "video/mp4" : "image/jpeg",
+      sizeBytes: it.video ? 24_810_240 : 4_204_331,
       width: w,
       height: h,
-      megapixels: Math.round((w * h) / 100_000) / 10,
+      durationMs: it.durationMs,
       takenAtUtc: it.takenAtUtc,
       tzOffsetMin: 180,
-      takenLocal: `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())} +03:00`,
-      takenSource: "exif",
-      cameraMake: "FUJIFILM",
-      cameraModel: "X-T5",
-      lensModel: "XF23mmF1.4 R LM WR",
-      focalLength: "23 mm",
-      aperture: "f/2.8",
-      exposure: "1/500 s",
-      iso: 160,
-      gps: { lat: 38.642833, lon: 34.828861, altM: 1063, dms: `38° 38' 34.2" N, 034° 49' 43.9" E` },
+      takenLocal: `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`,
+      device: DEVICES[id % DEVICES.length] ?? "Google Pixel 8",
+      gps: { lat: place.lat, lon: place.lon, altM: 840, dms: `${place.lat.toFixed(4)}° N, ${place.lon.toFixed(4)}° E` },
       place: {
-        display: "Göreme, Nevşehir, Türkiye",
-        locality: "Göreme",
+        display: `${place.name}, ${place.country}`,
+        locality: place.locality,
         admin2: null,
-        admin1: "Nevşehir",
-        country: "Türkiye",
+        admin1: place.admin1,
+        country: place.country,
         countryCode: "TR",
       },
-      rating: it.rating,
-      label: it.label,
       favorite: it.favorite,
-      flag: it.flag,
-      sidecarDirty: false,
-      verifyState: "ok",
-      lastVerifiedAt: NEWEST,
-      importedAt: NEWEST,
-      placement: "managed",
+      archived: it.archived,
+      trashedAt: it.trashed ? NEWEST * 1000 : null,
+      description: this.descriptions.get(id) ?? "",
+      people,
+      albums,
       sync: [
         {
           target: "B2 Yedek",
@@ -450,46 +488,136 @@ export class MockBackend implements Backend {
           state: it.sync === "synced" ? "synced" : it.sync === "error" ? "error" : "queued",
           encryption: "age",
           keyFingerprint: "age1qyqszqgpqyqszqgpqyqszqgpqyqszqgp",
-          remoteChecksumAlgo: "sha256",
           uploadedAt: it.sync === "synced" ? NEWEST * 1000 : null,
-          lastVerifiedAt: null,
-          lastErrorCode: it.sync === "error" ? "NETWORK" : null,
         },
       ],
-      histogram: {
-        bins,
-        luma: curve(0),
-        red: curve(4),
-        green: curve(0),
-        blue: curve(-6),
-        shadowsClippedPermille: 0,
-        highlightsClippedPermille: Math.floor(r() * 4),
-        source: "md",
-      },
     };
   }
 
-  async setRatingLabelFavorite(req: CullRequest): Promise<CullResult[]> {
+  async updateMedia(req: MediaPatchRequest): Promise<MediaPatchResult[]> {
     return req.ids.flatMap((id) => {
       const it = this.items[id - 1];
-      if (!it) return [];
-      if (req.rating !== undefined) it.rating = req.rating;
-      if (req.label !== undefined) it.label = req.label === "none" ? null : req.label;
+      if (!it || this.purgedIds.has(id)) return [];
       if (req.favorite !== undefined) it.favorite = req.favorite;
-      return [{ id, rating: it.rating, label: it.label, favorite: it.favorite, sidecar: "written" as const }];
+      if (req.archived !== undefined) it.archived = req.archived;
+      if (req.description !== undefined) this.descriptions.set(id, req.description.trim());
+      return [
+        {
+          id,
+          favorite: it.favorite,
+          archived: it.archived,
+          description: this.descriptions.get(id) ?? "",
+        },
+      ];
     });
   }
 
+  async listMemories(): Promise<MemoryCardDto[]> {
+    const active = this.activeItems();
+    if (active.length < 20) return [];
+    const now = new Date(NEWEST * 1000);
+    const curYear = now.getUTCFullYear();
+    const m = now.getUTCMonth() + 1;
+    const d = now.getUTCDate();
+    const byYear = new Map<number, TileItem[]>();
+    for (const it of active) {
+      const dt = new Date(it.takenAtUtc * 1000);
+      const y = dt.getUTCFullYear();
+      if (y < curYear && Math.abs(dt.getUTCMonth() + 1 - m) === 0 && Math.abs(dt.getUTCDate() - d) <= 3) {
+        const list = byYear.get(y) ?? [];
+        list.push(it);
+        byYear.set(y, list);
+      }
+    }
+    return [...byYear.entries()]
+      .sort((a, b) => b[0] - a[0])
+      .map(([year, list]) => ({
+        year,
+        yearsAgo: curYear - year,
+        month: m,
+        day: d,
+        count: list.length,
+        coverHash: (list.find((x) => x.favorite) ?? list[0])!.hash,
+        mediaIds: list.map((x) => x.id),
+      }));
+  }
+
+  async listPlaces(): Promise<PlacePinDto[]> {
+    const active = this.activeItems();
+    if (active.length === 0) return [];
+    return MOCK_PLACES.map((p) => {
+      const matching = active.filter((it) => this.placeFor(it.id).id === p.id);
+      return {
+        locationId: p.id,
+        name: p.name,
+        country: p.country,
+        lat: p.lat,
+        lon: p.lon,
+        count: matching.length,
+        coverHash: matching[0]?.hash ?? "",
+      };
+    }).filter((p) => p.count > 0);
+  }
+
+  async listDuplicates(): Promise<DuplicateGroupDto[]> {
+    const live = this.items.filter((i) => !this.purgedIds.has(i.id) && !i.trashed && !i.video);
+    if (live.length < 6) return [];
+    const pairs: [TileItem | undefined, TileItem | undefined][] = [
+      [this.items[1], this.items[2]],
+      [this.items[6], this.items[7]],
+    ];
+    const out: DuplicateGroupDto[] = [];
+    for (const [a, b] of pairs) {
+      if (!a || !b || a.trashed || b.trashed || this.purgedIds.has(a.id) || this.purgedIds.has(b.id)) continue;
+      out.push({
+        id: out.length + 1,
+        recommendedId: a.id,
+        items: [
+          {
+            id: a.id,
+            hash: a.hash,
+            fileName: `IMG_${String(a.id).padStart(4, "0")}.JPG`,
+            sizeBytes: 5_412_800,
+            width: 4032,
+            height: 3024,
+            takenAtUtc: a.takenAtUtc * 1000,
+            favorite: a.favorite,
+            distance: 0,
+          },
+          {
+            id: b.id,
+            hash: b.hash,
+            fileName: `IMG_${String(b.id).padStart(4, "0")}_copy.JPG`,
+            sizeBytes: 2_814_100,
+            width: 2016,
+            height: 1512,
+            takenAtUtc: b.takenAtUtc * 1000,
+            favorite: b.favorite,
+            distance: 2,
+          },
+        ],
+      });
+    }
+    return out;
+  }
+
   async sidebar(): Promise<SidebarDto> {
+    const live = this.items.filter((i) => !this.purgedIds.has(i.id));
+    const active = live.filter((i) => !i.trashed && !i.archived);
+    const dups = await this.listDuplicates();
+    const places = await this.listPlaces();
     return {
-      libraries: this.libraries,
+      libraries: this.libraries.map((l) => (l.id === 1 ? { ...l, mediaCount: active.length } : l)),
       views: [
-        { key: "all", count: this.items.length },
-        { key: "favorites", count: this.items.filter((i) => i.favorite).length },
-        { key: "videos", count: this.items.filter((i) => i.video).length },
+        { key: "all", count: active.length },
+        { key: "favorites", count: active.filter((i) => i.favorite).length },
+        { key: "videos", count: active.filter((i) => i.video).length },
         { key: "events", count: this.events.length },
         { key: "people", count: this.persons.size },
-        { key: "places", count: 9 },
+        { key: "places", count: places.length },
+        { key: "duplicates", count: dups.length },
+        { key: "archived", count: live.filter((i) => !i.trashed && i.archived).length },
+        { key: "trash", count: live.filter((i) => i.trashed).length },
       ],
       smartAlbums: [...this.albums],
       albums: this.manual.map((a) => ({ ...a, mediaCount: this.albumMedia.get(a.id)?.size ?? 0 })),
@@ -497,8 +625,9 @@ export class MockBackend implements Backend {
   }
 
   async status(): Promise<StatusDto> {
+    const activeCount = this.activeItems().length;
     return {
-      totalMedia: this.items.length,
+      totalMedia: activeCount,
       queue: { pending: 0, running: 0, failed: 0, dead: 0 },
       workers: "running",
       importsActive: 0,
@@ -523,6 +652,7 @@ export class MockBackend implements Backend {
       cloud: this.cloudStatus(),
       ai: this.aiDto(),
       verifying: this.runs.filter((r) => r.state === "running").length,
+      phones: this.phones.map((p) => ({ ...p, folders: [...p.folders] })),
     };
   }
 
@@ -538,12 +668,50 @@ export class MockBackend implements Backend {
   async pickImportSource(): Promise<string | null> {
     return null;
   }
-  async findIphone(): Promise<IphoneDto[]> {
-    return [];
+  async findPhones(): Promise<PhoneDto[]> {
+    return this.phones.map((p) => ({ ...p, folders: [...p.folders] }));
   }
-  async trashMedia(ids: number[]): Promise<TrashResultDto> {
-    return { trashed: ids.length, loupeTrash: 0, loupeTrashDir: null, failed: [] };
+
+  async trashMedia(ids: number[]): Promise<number> {
+    let n = 0;
+    for (const id of ids) {
+      const it = this.items[id - 1];
+      if (it && !this.purgedIds.has(id) && !it.trashed) {
+        it.trashed = true;
+        n++;
+      }
+    }
+    return n;
   }
+
+  async restoreMedia(ids: number[]): Promise<number> {
+    let n = 0;
+    for (const id of ids) {
+      const it = this.items[id - 1];
+      if (it && !this.purgedIds.has(id) && it.trashed) {
+        it.trashed = false;
+        n++;
+      }
+    }
+    return n;
+  }
+
+  async purgeMedia(ids: number[]): Promise<TrashResultDto> {
+    let trashed = 0;
+    for (const id of ids) {
+      if (!this.purgedIds.has(id) && this.items[id - 1]) {
+        this.purgedIds.add(id);
+        trashed++;
+      }
+    }
+    return { trashed, loupeTrash: 0, loupeTrashDir: null, failed: [] };
+  }
+
+  async emptyTrash(): Promise<TrashResultDto> {
+    const ids = this.items.filter((i) => !this.purgedIds.has(i.id) && i.trashed).map((i) => i.id);
+    return this.purgeMedia(ids);
+  }
+
   async removeLibrary(id: number): Promise<number> {
     const lib = this.libraries.find((l) => l.id === id);
     this.libraries = this.libraries.filter((l) => l.id !== id);
@@ -609,7 +777,7 @@ export class MockBackend implements Backend {
       const colon = raw.indexOf(":");
       const kind = colon > 0 ? TOKEN_KEYS[raw.slice(0, colon).toLocaleLowerCase("tr")] : undefined;
       if (!kind) {
-        if (raw === "★" || raw === "fav" || raw === "favori") {
+        if (raw === "♥" || raw === "fav" || raw === "favori") {
           query.favorite = true;
           chips.push({ kind: "favorite", raw, label: "Favori", ok: true, error: null });
         } else words.push(raw);
@@ -629,34 +797,41 @@ export class MockBackend implements Backend {
           }
           break;
         }
-        case "rating": {
-          const n = Number(value.replace(/\+$/, ""));
-          if (Number.isInteger(n) && n >= 1 && n <= 5) {
-            query.min_rating = n;
-            chip.label = `${"★".repeat(n)} ve üstü`;
-          } else {
-            chip.ok = false;
-            chip.error = "1–5 arası";
-          }
-          break;
-        }
         case "year": {
           const y = Number(value);
-          if (Number.isInteger(y) && y > 1900) query.time = { year: y };
+          if (Number.isInteger(y) && y >= 1900 && y <= 2100) query.time = { year: y };
           else {
             chip.ok = false;
-            chip.error = "yıl YYYY";
+            chip.error = "yıl 1900–2100 arası";
           }
           break;
         }
-        case "color":
-          query.color_labels = [...(query.color_labels ?? []), value];
+        case "favorite": {
+          const yes = ["yes", "true", "1", "evet", "var"].includes(value.toLocaleLowerCase("tr"));
+          const no = ["no", "false", "0", "hayır", "yok"].includes(value.toLocaleLowerCase("tr"));
+          if (yes || no) {
+            query.favorite = yes;
+            chip.label = yes ? "Favori" : "Favori değil";
+          } else {
+            chip.ok = false;
+            chip.error = "evet veya hayır";
+          }
           break;
+        }
+        case "archived": {
+          const yes = ["yes", "true", "1", "evet", "var"].includes(value.toLocaleLowerCase("tr"));
+          query.archived = yes;
+          chip.label = yes ? "Arşivde" : "Arşivde değil";
+          break;
+        }
+        case "video": {
+          const yes = ["yes", "true", "1", "evet", "var"].includes(value.toLocaleLowerCase("tr"));
+          query.video = yes;
+          chip.label = yes ? "Video" : "Fotoğraf";
+          break;
+        }
         case "camera":
           query.camera_model = value;
-          break;
-        case "lens":
-          query.lens_model = value;
           break;
         case "place":
           query.place = { locality: value };
@@ -693,17 +868,32 @@ export class MockBackend implements Backend {
         .filter((n) => n.toLocaleLowerCase("tr").startsWith(value))
         .map((n) => ({ kind, label: n, insert: `${key}:"${n}"`, detail: "kişi" }));
     }
-    if (kind === "rating") {
-      return [5, 4, 3].map((n) => ({ kind, label: `${"★".repeat(n)} ve üstü`, insert: `${key}:${n}`, detail: null }));
+    if (kind === "place") {
+      return MOCK_PLACES.filter((p) => p.locality.toLocaleLowerCase("tr").startsWith(value)).map((p) => ({
+        kind,
+        label: p.name,
+        insert: `${key}:"${p.locality}"`,
+        detail: p.country,
+      }));
     }
     return [];
   }
 
   private searchItems(q: SearchQuery): TileItem[] {
-    let out = this.items;
-    if (q.min_rating) out = out.filter((i) => i.rating >= (q.min_rating ?? 0));
-    if (q.favorite) out = out.filter((i) => i.favorite);
-    if (q.color_labels?.length) out = out.filter((i) => i.label !== null && q.color_labels?.includes(i.label));
+    let out = this.items.filter((i) => !this.purgedIds.has(i.id) && !i.trashed);
+    if (q.archived === true) out = out.filter((i) => i.archived);
+    else if (q.archived !== false) out = out.filter((i) => !i.archived);
+    if (q.favorite !== undefined && q.favorite !== null) out = out.filter((i) => i.favorite === q.favorite);
+    if (q.video !== undefined && q.video !== null) out = out.filter((i) => i.video === q.video);
+    if (q.place && typeof q.place === "object") {
+      const loc = String((q.place as Record<string, unknown>).locality ?? "").toLocaleLowerCase("tr");
+      if (loc) {
+        out = out.filter((i) => {
+          const p = this.placeFor(i.id);
+          return p.name.toLocaleLowerCase("tr").includes(loc) || p.locality.toLocaleLowerCase("tr").includes(loc);
+        });
+      }
+    }
     if (q.persons?.ids.length) {
       const want = new Set(q.persons.ids);
       const clusters = new Set(this.clusters.filter((c) => c.person !== null && want.has(c.person)).map((c) => c.id));
@@ -716,9 +906,14 @@ export class MockBackend implements Backend {
     }
     if (q.time?.year) out = out.filter((i) => new Date(i.takenAtUtc * 1000).getUTCFullYear() === q.time?.year);
     if (q.text) {
-      // Sahte "anlamsal" sıralama: metinden türetilen sabit bir alt küme.
-      const seed = [...q.text].reduce((a, c) => a + c.charCodeAt(0), 0);
-      out = out.filter((i) => (i.id * 31 + seed) % 7 === 0);
+      const needle = q.text.toLocaleLowerCase("tr");
+      const byNote = out.filter((i) => (this.descriptions.get(i.id) ?? "").toLocaleLowerCase("tr").includes(needle));
+      if (byNote.length > 0) {
+        out = byNote;
+      } else {
+        const seed = [...q.text].reduce((a, c) => a + c.charCodeAt(0), 0);
+        out = out.filter((i) => (i.id * 31 + seed) % 7 === 0);
+      }
     }
     return out;
   }
@@ -955,6 +1150,7 @@ export class MockBackend implements Backend {
   // ───────────────────────────── yapay zekâ ─────────────────────────────
 
   private aiDto(): AiStatusDto {
+    const n = this.activeItems().length;
     return {
       mode: "mock",
       reason: null,
@@ -962,9 +1158,9 @@ export class MockBackend implements Backend {
       paused: this.paused,
       resourceMode: this.resourceMode,
       pending: { faces: 0, clip: 0, clustering: 0 },
-      facesDone: this.items.length,
-      clipDone: this.items.length,
-      images: this.items.length,
+      facesDone: n,
+      clipDone: n,
+      images: n,
     };
   }
 
@@ -984,7 +1180,6 @@ export class MockBackend implements Backend {
 
   // ───────────────────────────── modeller ─────────────────────────────
 
-  /** Sahte indirme: her yoklamada bir kaynak ilerler. */
   private modelStep = -1;
   private modelCancelled = false;
 
@@ -1050,7 +1245,6 @@ export class MockBackend implements Backend {
 
   async pairingQr(): Promise<PairingQrDto> {
     const token = hexHash(rng(this.nextId++)).slice(0, 32);
-    // Gerçek QR değil: yalnızca biçim (tek rect + tek path) taklit edilir.
     let d = "";
     const r = rng(token.length + this.nextId);
     for (let y = 0; y < 25; y++) for (let x = 0; x < 25; x++) if (r() < 0.5) d += `M${x + 4},${y + 4}h1v1h-1z`;
@@ -1211,7 +1405,7 @@ export class MockBackend implements Backend {
         missing: 0,
         mismatched: 1,
         unreadable: 0,
-        bytesRead: this.items.length * 8_204_331,
+        bytesRead: this.items.length * 4_204_331,
         startedAt: now,
         finishedAt: now + 1000,
       });
@@ -1227,10 +1421,13 @@ export class MockBackend implements Backend {
     return this.runs.slice(0, limit).map((r) => ({ ...r }));
   }
 
-  /** Gerçek küçük resim yok: hash'ten türetilmiş düz gri ton (degrade değil). */
+  /** Gerçek küçük resim yok: hash'ten türetilmiş sakin ton. */
   thumbUrl(_size: ImageSize, hash: string): string {
-    const v = 40 + (Number.parseInt(hash.slice(0, 2), 16) % 120);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"><rect width="4" height="3" fill="rgb(${v},${v},${v})"/></svg>`;
+    const h = Number.parseInt(hash.slice(0, 2), 16) || 0;
+    const r = 46 + (h % 70);
+    const g = 52 + ((h * 3) % 70);
+    const b = 66 + ((h * 7) % 75);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3"><rect width="4" height="3" fill="rgb(${r},${g},${b})"/></svg>`;
     return `data:image/svg+xml,${encodeURIComponent(svg)}`;
   }
 }

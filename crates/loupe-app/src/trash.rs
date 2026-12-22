@@ -1,28 +1,25 @@
-//! Seçili fotoğrafları diskten silme. Dosyalar kalıcı silinmez: sistemin Çöp
-//! Kutusu'na taşınır (Linux'ta freedesktop, `gio trash`; ev dizinindekiler `~/.local/share/Trash`,
-//! başka disktekiler o diskin `.Trash-<uid>` klasörü). Dosya yöneticisinden
-//! geri alınabilir; geri gelen dosyayı klasör izleyicisi yeniden kataloglar.
-//! Loupe'un sidecar'ları (`.xmp`, `.loupe.json`) dosyayla birlikte taşınır.
+//! İki aşamalı Çöp Kutusu (Immich tarzı):
 //!
-//! Bazı disklerde sistem Çöp Kutusu kurulamaz (ör. `uid` verilmeden bağlanan
-//! ntfs-3g: `.Trash-<uid>` kullanıcıya ait olamaz). O zaman dosya aynı diskte
-//! kütüphanenin `.loupe/trash/<tarih>/` klasörüne taşınır (yeniden adlandırma,
-//! kopya yok); taramalar gizli klasörlere girmez. Geri almak için dosya oradan
-//! eski yerine taşınıp klasör yeniden içe aktarılır.
+//! 1. [`soft_trash`]: Seçili fotoğrafları uygulama içi Çöp Kutusu'na alır
+//!    (`soft_deleted_at = now_ms()`). Dosyalar diskte yerinde kalır; yanlışlıkla
+//!    silinen fotoğraflar [`restore`] ile tek tıkta kayıpsız geri yüklenir.
+//! 2. [`purge_media`] / [`empty_trash`]: Çöp Kutusu'ndaki fotoğrafları kalıcı
+//!    olarak katalogdan çıkarır ve dosyaları işletim sisteminin Çöp Kutusu'na
+//!    (veya `.loupe/trash/` altına) taşır.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use loupe_core::MediaId;
+use loupe_core::{MediaId, now_ms};
 use loupe_db::Pool;
 use loupe_db::repo::media;
-use loupe_media::sidecar::Sidecar;
+use rusqlite::{TransactionBehavior, params};
 use serde::Serialize;
 
 use crate::library::Libraries;
 use crate::{AppError, AppResult};
 
-/// Bir Çöp Kutusu çağrısındaki en çok dosya (komut satırı / ortam değişkeni sınırı).
+/// Bir Çöp Kutusu çağrısındaki en çok dosya.
 const CHUNK: usize = if cfg!(windows) { 100 } else { 200 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -38,29 +35,22 @@ pub struct TrashResultDto {
     pub trashed: u64,
     /// `trashed` içinden, sistem Çöp Kutusu yerine `.loupe/trash/`e taşınanlar.
     pub loupe_trash: u64,
-    /// Örnek bir `.loupe/trash` klasörü (kullanıcıya gösterilir).
+    /// Örnek bir `.loupe/trash` klasörü.
     pub loupe_trash_dir: Option<String>,
     pub failed: Vec<TrashFailure>,
 }
 
-/// Dosyaları Çöp Kutusu'na taşıyan arka uç (testlerde sahte).
+/// Dosyaları işletim sistemi Çöp Kutusu'na taşıyan arka uç (testlerde sahte).
 pub trait Trasher: Send + Sync {
-    /// Dosyaları taşır; taşınamayanlar diskte kalır (çağıran varlığa bakar).
-    /// Dönen metin aracın hata çıktısıdır (tanı için; boş olabilir).
     fn trash(&self, paths: &[PathBuf]) -> AppResult<String>;
 }
 
-/// Sistemin Çöp Kutusu.
-///
-/// - Linux: `gio trash` (GLib; GNOME, Cinnamon, MATE, XFCE).
-/// - macOS: Finder (`osascript`), dosyalar Çöp Sepeti'ne gider.
-/// - Windows: PowerShell + `Microsoft.VisualBasic` ile Geri Dönüşüm Kutusu.
+/// İşletim sisteminin Çöp Kutusu.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemTrash;
 
 impl Trasher for SystemTrash {
     fn trash(&self, paths: &[PathBuf]) -> AppResult<String> {
-        // Bir dosya taşınamasa da diğerleri taşınır; sonucu dosya varlığı söyler.
         let out = trash_command(paths)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -92,7 +82,6 @@ fn trash_command(paths: &[PathBuf]) -> Command {
 
 #[cfg(windows)]
 fn trash_command(paths: &[PathBuf]) -> Command {
-    // Yollar ortam değişkeniyle geçer: tırnak ve boşluk kaçışı gerekmez.
     let list = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>().join("\n");
     let script = "Add-Type -AssemblyName Microsoft.VisualBasic; \
         foreach ($p in ($env:LOUPE_TRASH -split \"`n\")) { if ($p) { \
@@ -103,9 +92,68 @@ fn trash_command(paths: &[PathBuf]) -> Command {
     c
 }
 
-/// Seçili medyayı Çöp Kutusu'na taşır ve kataloğdan çıkarır. Diski bağlı
-/// olmayan ya da taşınamayan dosyalar katalogda kalır ve nedeniyle döner.
-pub fn trash_media(pool: &Pool, libs: &Libraries, trasher: &dyn Trasher, ids: &[i64]) -> AppResult<TrashResultDto> {
+/// Seçili fotoğrafları uygulama içi Çöp Kutusu'na alır (`soft_deleted_at`).
+pub fn soft_trash(pool: &Pool, ids: &[i64]) -> AppResult<u64> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let now = now_ms();
+    let count = pool.write(|c| {
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut n = 0u64;
+        for &id in ids {
+            let changed = tx.execute(
+                "UPDATE media_files SET soft_deleted_at = ?2, updated_at = ?2
+                  WHERE id = ?1 AND soft_deleted_at IS NULL",
+                params![id, now],
+            )?;
+            n += changed as u64;
+        }
+        tx.commit()?;
+        Ok(n)
+    })?;
+    Ok(count)
+}
+
+/// Uygulama içi Çöp Kutusu'ndaki fotoğrafları zaman çizelgesine geri yükler.
+pub fn restore(pool: &Pool, ids: &[i64]) -> AppResult<u64> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let now = now_ms();
+    let count = pool.write(|c| {
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut n = 0u64;
+        for &id in ids {
+            let changed = tx.execute(
+                "UPDATE media_files SET soft_deleted_at = NULL, updated_at = ?2
+                  WHERE id = ?1 AND soft_deleted_at IS NOT NULL",
+                params![id, now],
+            )?;
+            n += changed as u64;
+        }
+        tx.commit()?;
+        Ok(n)
+    })?;
+    Ok(count)
+}
+
+/// Uygulama içi Çöp Kutusu'ndaki tüm öğeleri kalıcı olarak siler.
+pub fn empty_trash(pool: &Pool, libs: &Libraries, trasher: &dyn Trasher) -> AppResult<TrashResultDto> {
+    let ids: Vec<i64> = pool.read(|c| {
+        Ok(c.prepare_cached("SELECT id FROM media_files WHERE soft_deleted_at IS NOT NULL")?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?)
+    })?;
+    if ids.is_empty() {
+        return Ok(TrashResultDto::default());
+    }
+    purge_media(pool, libs, trasher, &ids)
+}
+
+/// Seçili medyayı diskten (sistem Çöp Kutusu'na veya `.loupe/trash/` altına)
+/// taşır ve katalogdan kalıcı olarak çıkarır.
+pub fn purge_media(pool: &Pool, libs: &Libraries, trasher: &dyn Trasher, ids: &[i64]) -> AppResult<TrashResultDto> {
     let mut out = TrashResultDto::default();
     let mut pending: Vec<(MediaId, PathBuf, PathBuf)> = Vec::new();
     let mut gone: Vec<MediaId> = Vec::new();
@@ -116,21 +164,16 @@ pub fn trash_media(pool: &Pool, libs: &Libraries, trasher: &dyn Trasher, ids: &[
             None => out.failed.push(TrashFailure { id: id.0, reason: "disk bağlı değil".into() }),
             Some(root) => {
                 let p = m.rel_path.to_path(&root);
-                // Dosya zaten yok: yalnızca katalog kaydı kalmış.
                 if p.exists() { pending.push((id, p, root)) } else { gone.push(id) }
             }
         }
     }
     let day = {
-        let (y, m, d) = loupe_storage::layout::civil_from_days(loupe_core::now_ms().div_euclid(86_400_000));
+        let (y, m, d) = loupe_storage::layout::civil_from_days(now_ms().div_euclid(86_400_000));
         format!("{y:04}-{m:02}-{d:02}")
     };
     for chunk in pending.chunks(CHUNK) {
-        let mut paths: Vec<PathBuf> = Vec::with_capacity(chunk.len() * 2);
-        for (_, p, _) in chunk {
-            paths.push(p.clone());
-            paths.extend(sidecars(p));
-        }
+        let paths: Vec<PathBuf> = chunk.iter().map(|(_, p, _)| p.clone()).collect();
         let diag = trasher.trash(&paths)?;
         for (id, p, root) in chunk {
             if !p.exists() {
@@ -153,7 +196,7 @@ pub fn trash_media(pool: &Pool, libs: &Libraries, trasher: &dyn Trasher, ids: &[
     }
     for batch in gone.chunks(500) {
         pool.write(|c| {
-            let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
             for id in batch {
                 tx.execute("DELETE FROM sync_status WHERE media_id = ?1", [id.0])?;
                 media::delete(&tx, *id)?;
@@ -166,13 +209,6 @@ pub fn trash_media(pool: &Pool, libs: &Libraries, trasher: &dyn Trasher, ids: &[
     Ok(out)
 }
 
-fn sidecars(p: &Path) -> Vec<PathBuf> {
-    let sc = Sidecar::for_media(p);
-    [sc.json_path(), sc.xmp_path()].into_iter().filter(|s| s != p && s.is_file()).collect()
-}
-
-/// Dosyayı (ve sidecar'larını) kökteki göreli yoluyla `bin` altına taşır.
-/// Aynı disk olduğundan `rename` yeter; varolanın üstüne yazılmaz.
 fn move_into(root: &Path, bin: &Path, p: &Path) -> std::io::Result<()> {
     let rel = p.strip_prefix(root).map_err(|_| std::io::Error::other("kütüphane dışında"))?;
     let mut dest = bin.join(rel);
@@ -185,16 +221,5 @@ fn move_into(root: &Path, bin: &Path, p: &Path) -> std::io::Result<()> {
     if let Some(dir) = dest.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let sides = sidecars(p);
-    std::fs::rename(p, &dest)?;
-    for side in sides {
-        if let (Some(dir), Some(name)) = (dest.parent(), side.file_name()) {
-            // Sidecar'ın adı medyanın adından türer; yeni adla eşleşsin.
-            let base = p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-            let new_base = dest.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-            let renamed = name.to_string_lossy().replacen(&base, &new_base, 1);
-            let _ignored = std::fs::rename(&side, dir.join(renamed));
-        }
-    }
-    Ok(())
+    std::fs::rename(p, &dest)
 }

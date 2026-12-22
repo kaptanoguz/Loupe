@@ -1,55 +1,83 @@
 /**
  * Katalog durumu (Svelte 5 runes). Tek kaynak: görünüm, zaman çizelgesi
- * sayfaları, seçim, panel durumları ve kürasyon. Bileşenler yalnızca okur ve
- * `dispatch` / yöntemleri çağırır.
+ * sayfaları, seçim, tema, anılar, panel durumları ve kişisel düzenlemeler.
  */
 import { DEFAULT_ZOOM, ROW_HEIGHTS, type ZoomLevel } from "../design/layout";
 import type { Backend } from "../api/backend";
 import type {
   Arrange,
-  CullRequest,
   Grouping,
   InspectorDetail,
+  MediaPatchRequest,
+  MemoryCardDto,
   Section,
   SidebarDto,
+  SortKey,
   StatusDto,
   TileItem,
   View,
 } from "../api/types";
 import type { JustifiedLayout } from "../layout/justified";
 import { neighbor } from "../layout/virtual";
-import { type Action, cullRequestFor } from "./keymap";
+import { type Action, patchRequestFor } from "./keymap";
 import { t } from "../i18n";
 
 /** İlk sayfa küçük (ilk ekran hızlı), sonrakiler çekirdeğin üst sınırında. */
 export const FIRST_PAGE = 600;
 export const PAGE = 5000;
 
+export type Theme = "dark" | "light";
+const THEME_KEY = "loupe.theme";
+
+function loadTheme(): Theme {
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    // Varsayılan koyu tema.
+  }
+  return "dark";
+}
+
+function applyTheme(theme: Theme): void {
+  if (typeof document !== "undefined") {
+    document.documentElement.dataset.theme = theme;
+  }
+}
+
 export function sameView(a: View, b: View): boolean {
   if (a.kind === "search" || b.kind === "search") {
     return a.kind === b.kind && JSON.stringify("query" in a ? a.query : null) === JSON.stringify("query" in b ? b.query : null);
   }
+  if (a.kind === "memory" || b.kind === "memory") {
+    return a.kind === b.kind && JSON.stringify("ids" in a ? a.ids : null) === JSON.stringify("ids" in b ? b.ids : null);
+  }
   return a.kind === b.kind && ("id" in a ? a.id : null) === ("id" in b ? b.id : null);
 }
 
-/** Izgara yerine kendi sayfası olan görünümler. */
+/** Izgara yerine kendi tam sayfası olan görünümler. */
 export function isPageView(v: View): boolean {
-  return v.kind === "people" || v.kind === "events";
+  return (
+    v.kind === "explore" ||
+    v.kind === "people" ||
+    v.kind === "events" ||
+    v.kind === "places" ||
+    v.kind === "duplicates"
+  );
 }
 
-/** Kenar çubuğu dışından açılan görünümün başlığı (kişi adı, etkinlik, arama). */
 export interface Heading {
   title: string;
   subtitle?: string | null;
-  /** Arama görünümünde paletin girdisi (akıllı albüm adı önerisi). */
   input?: string;
 }
 
-export type Overlay = "palette" | "wifi" | "settings" | "trash" | "import" | "album" | null;
+export type Overlay = "palette" | "wifi" | "settings" | "trash" | "empty_trash" | "import" | "album" | null;
 export type SettingsTab = "libraries" | "phone" | "cloud" | "encryption" | "verify" | "ai";
 
 export const DEFAULT_ARRANGE: Arrange = { sort: "taken", dir: "desc", grouping: "day" };
 const ARRANGE_KEY = "loupe.arrange";
+const VALID_SORTS: readonly SortKey[] = ["taken", "added", "name", "size"];
 
 /** Tarihe göre olmayan sıralamalar kendi bölümlerini kurar; gruplama uygulanmaz. */
 export function groupable(a: Arrange): boolean {
@@ -61,8 +89,9 @@ function loadArrange(): Arrange {
     const raw = localStorage.getItem(ARRANGE_KEY);
     if (!raw) return DEFAULT_ARRANGE;
     const a = JSON.parse(raw) as Partial<Arrange>;
+    const sort = a.sort && VALID_SORTS.includes(a.sort) ? a.sort : DEFAULT_ARRANGE.sort;
     return {
-      sort: a.sort ?? DEFAULT_ARRANGE.sort,
+      sort,
       dir: a.dir ?? DEFAULT_ARRANGE.dir,
       grouping: a.grouping ?? DEFAULT_ARRANGE.grouping,
     };
@@ -104,44 +133,36 @@ export const NOTICE_MS = 4000;
 
 export class Catalog {
   view = $state<View>({ kind: "all" });
-  /** Sıralama ve yön; bölümleme `grouping`. */
+  theme = $state<Theme>("dark");
   sort = $state<Arrange["sort"]>(DEFAULT_ARRANGE.sort);
   dir = $state<Arrange["dir"]>(DEFAULT_ARRANGE.dir);
   grouping = $state<Grouping>(DEFAULT_ARRANGE.grouping);
   total = $state(0);
   loaded = $state(0);
-  /** İlk dilim geldi mi (boş görünüm ile yükleniyor ayrımı). */
   opened = $state(false);
   sections = $state.raw<Section[]>([]);
-  /** Öğeler değiştiğinde artar (dizinin kendisi reaktif değil: 100k öğe). */
   rev = $state(0);
-  /** En/boy oranları değiştiğinde artar → düzen yeniden hesaplanır. */
   aspectsRev = $state(0);
   selected = $state(-1);
-  /** Ctrl/Shift ile işaretlenen medya kimlikleri. Boşsa toplu işlemler seçili öğeye uygulanır. */
   marked = $state.raw<ReadonlySet<number>>(new Set());
-  /** Shift ile aralık seçiminin başlangıcı. */
   private anchor = -1;
   inspectorOpen = $state(true);
   loupeOpen = $state(false);
   loupeActual = $state(false);
   zoom = $state<ZoomLevel>(DEFAULT_ZOOM);
   detail = $state.raw<InspectorDetail | null>(null);
+  memories = $state.raw<MemoryCardDto[]>([]);
   sidebar = $state.raw<SidebarDto | null>(null);
   status = $state.raw<StatusDto | null>(null);
   error = $state<string | null>(null);
-  /** Başarılı işlem notu (hata değil); kısa süre sonra kaybolur. */
   notice = $state<string | null>(null);
   overlay = $state<Overlay>(null);
   settingsTab = $state<SettingsTab>("libraries");
   heading = $state.raw<Heading | null>(null);
-  /** Sağ tık menüsünün konumu (ekran koordinatı). */
   menu = $state.raw<{ x: number; y: number } | null>(null);
   slideshow = $state.raw<Slideshow | null>(null);
   slide = $state.raw<SlideOptions>(DEFAULT_SLIDE);
-  /** Son düzen hesabının süresi (ms), durum çubuğunda. */
   layoutMs = $state(0);
-  /** Grid'in son hesapladığı düzen (↑/↓ komşu araması için). */
   layout: JustifiedLayout | null = null;
 
   items: (TileItem | undefined)[] = [];
@@ -159,13 +180,28 @@ export class Catalog {
     this.dir = a.dir;
     this.grouping = a.grouping;
     this.slide = loadSlide();
+    this.theme = loadTheme();
+    applyTheme(this.theme);
+  }
+
+  setTheme(theme: Theme): void {
+    this.theme = theme;
+    applyTheme(theme);
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Oturum boyunca geçerli kalır.
+    }
+  }
+
+  toggleTheme(): void {
+    this.setTheme(this.theme === "dark" ? "light" : "dark");
   }
 
   get arrange(): Arrange {
     return { sort: this.sort, dir: this.dir, grouping: this.grouping };
   }
 
-  /** Sıralama / yön / bölümlemeyi değiştirir, saklar ve görünümü yeniden açar. */
   async setArrange(patch: Partial<Arrange>): Promise<void> {
     const next = { ...this.arrange, ...patch };
     this.sort = next.sort;
@@ -187,6 +223,14 @@ export class Catalog {
     return this.selected >= 0 ? this.items[this.selected] : undefined;
   }
 
+  async refreshMemories(): Promise<void> {
+    try {
+      this.memories = await this.backend.listMemories();
+    } catch {
+      this.memories = [];
+    }
+  }
+
   /** Görünümü açar: sayfaları sırayla çeker, her sayfada düzen güncellenir. */
   async open(view: View, grouping: Grouping = this.grouping, heading: Heading | null = null): Promise<void> {
     const token = ++this.loadToken;
@@ -201,8 +245,8 @@ export class Catalog {
     this.view = view;
     this.grouping = grouping;
     this.error = null;
+    if (view.kind === "all") void this.refreshMemories();
     if (isPageView(view)) {
-      // Kişiler ve Etkinlikler kendi sayfalarında; ızgara boşaltılır.
       this.items = [];
       this.aspects = new Float32Array(0);
       this.total = 0;
@@ -288,6 +332,18 @@ export class Catalog {
     this.scheduleDetail();
   }
 
+  /** Karonun sol üstündeki seçim dairesine tıklama (çoklu seçim aç/kapa). */
+  toggleMark(idx: number): void {
+    const it = this.items[idx];
+    if (!it) return;
+    const next = new Set(this.marked);
+    if (next.has(it.id)) next.delete(it.id);
+    else next.add(it.id);
+    this.marked = next;
+    this.anchor = idx;
+    this.select(idx);
+  }
+
   /** Fare tıklaması: Ctrl/⌘ ekler-çıkarır, Shift aralık seçer, düz tık işaretleri temizler. */
   clickSelect(idx: number, mods: { toggle: boolean; range: boolean }): void {
     const it = this.items[idx];
@@ -302,7 +358,6 @@ export class Catalog {
       this.marked = next;
     } else if (mods.toggle) {
       const next = new Set(this.marked);
-      // İlk Ctrl+tık, o an seçili olanı da işarete katar.
       if (next.size === 0 && this.selectedItem && this.selectedItem.id !== it.id) next.add(this.selectedItem.id);
       if (next.has(it.id)) next.delete(it.id);
       else next.add(it.id);
@@ -320,7 +375,6 @@ export class Catalog {
     this.anchor = -1;
   }
 
-  /** Toplu işlemlerin hedefi: işaretliler, yoksa seçili öğe. */
   targetIds(): number[] {
     if (this.marked.size > 0) return [...this.marked];
     const it = this.selectedItem;
@@ -330,7 +384,6 @@ export class Catalog {
   private scheduleDetail(): void {
     clearTimeout(this.detailTimer);
     if (!this.inspectorOpen) return;
-    // Ok tuşu basılı tutulunca her kare için IPC atılmaz.
     this.detailTimer = setTimeout(() => void this.loadDetail(), 60);
   }
 
@@ -348,7 +401,6 @@ export class Catalog {
     }
   }
 
-  /** Klavye eylemi. Döner: eylem işlendi mi (preventDefault için). */
   dispatch(action: Action): boolean {
     switch (action.type) {
       case "move": {
@@ -367,16 +419,12 @@ export class Catalog {
       case "favorite":
         this.toggleFavorite();
         return true;
+      case "archive":
+        void this.toggleArchive();
+        return true;
       case "slideshow":
         this.startSlideshow();
         return true;
-      case "rate":
-      case "label": {
-        const it = this.selectedItem;
-        const req = it && cullRequestFor(action, it);
-        if (req) void this.cull(req);
-        return true;
-      }
       case "inspector":
         this.inspectorOpen = !this.inspectorOpen;
         if (this.inspectorOpen) this.scheduleDetail();
@@ -386,7 +434,7 @@ export class Catalog {
         else if (this.selectedItem) this.loupeOpen = true;
         return true;
       case "loupeZoom":
-        this.loupeActual = !this.loupeActual;
+        if (!this.selectedItem?.video) this.loupeActual = !this.loupeActual;
         return true;
       case "close":
         if (!this.loupeOpen) {
@@ -416,20 +464,111 @@ export class Catalog {
     }
   }
 
-  /** Hedeflerin (işaretliler ya da seçili) favorisini değiştirir: hepsi favoriyse çıkarır, değilse ekler. */
   toggleFavorite(ids: number[] = this.targetIds()): void {
     if (ids.length === 0) return;
     const want = new Set(ids);
     const all = this.items.every((it) => !it || !want.has(it.id) || it.favorite);
-    void this.cull({ ids, favorite: !all });
+    void this.patchMedia({ ids, favorite: !all });
   }
 
-  /** Hedefleri elle oluşturulan albüme ekler. */
+  allFavorite(ids: number[] = this.targetIds()): boolean {
+    void this.rev;
+    if (ids.length === 0) return false;
+    const want = new Set(ids);
+    return this.items.every((it) => !it || !want.has(it.id) || it.favorite);
+  }
+
+  allArchived(ids: number[] = this.targetIds()): boolean {
+    void this.rev;
+    if (ids.length === 0) return false;
+    const want = new Set(ids);
+    return this.items.every((it) => !it || !want.has(it.id) || it.archived);
+  }
+
+  async toggleArchive(ids: number[] = this.targetIds()): Promise<void> {
+    if (ids.length === 0) return;
+    const nextArchived = !this.allArchived(ids);
+    await this.patchMedia({ ids, archived: nextArchived });
+    this.clearMarks();
+    await this.open(this.view);
+    await this.refreshSidebar();
+    this.flash(t(nextArchived ? "app.archived" : "app.unarchived", { n: ids.length }));
+  }
+
+  async saveDescription(id: number, description: string): Promise<void> {
+    await this.patchMedia({ ids: [id], description });
+    this.flash(t("insp.descriptionSaved"));
+  }
+
+  async softTrash(ids: number[] = this.targetIds()): Promise<void> {
+    if (ids.length === 0) return;
+    try {
+      const n = await this.backend.trashMedia(ids);
+      this.clearMarks();
+      if (this.loupeOpen && this.total <= n) this.closeLoupe();
+      await this.open(this.view);
+      await this.refreshSidebar();
+      await this.refreshStatus();
+      this.flash(t("app.trashed", { n }));
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async restore(ids: number[] = this.targetIds()): Promise<void> {
+    if (ids.length === 0) return;
+    try {
+      const n = await this.backend.restoreMedia(ids);
+      this.clearMarks();
+      await this.open(this.view);
+      await this.refreshSidebar();
+      await this.refreshStatus();
+      this.flash(t("app.restored", { n }));
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async purge(ids: number[] = this.targetIds()): Promise<void> {
+    if (ids.length === 0) return;
+    try {
+      const r = await this.backend.purgeMedia(ids);
+      this.clearMarks();
+      if (this.loupeOpen && this.total <= r.trashed) this.closeLoupe();
+      await this.open(this.view);
+      await this.refreshSidebar();
+      await this.refreshStatus();
+      const local = r.loupeTrash > 0 ? t("app.trashLocal", { n: r.loupeTrash, dir: r.loupeTrashDir ?? "" }) : "";
+      if (r.failed.length > 0) {
+        this.error = t("app.trashPartial", { n: r.trashed, failed: r.failed.length, reason: r.failed[0]?.reason ?? "" });
+      } else {
+        this.flash(t("app.purged", { n: r.trashed }) + local);
+      }
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async emptyTrash(): Promise<void> {
+    try {
+      const r = await this.backend.emptyTrash();
+      this.clearMarks();
+      this.closeLoupe();
+      await this.open(this.view);
+      await this.refreshSidebar();
+      await this.refreshStatus();
+      this.flash(t("app.trashEmptied", { n: r.trashed }));
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
   async addToAlbum(id: number, ids: number[] = this.targetIds()): Promise<void> {
     if (ids.length === 0) return;
     try {
       const added = await this.backend.addToAlbum(id, ids);
       await this.refreshSidebar();
+      await this.loadDetail();
       const name = this.sidebar?.albums.find((a) => a.id === id)?.name ?? t("catalog.album");
       const skipped = ids.length - added;
       this.flash(t("catalog.addedToAlbum", { n: added, name }) + (skipped > 0 ? t("catalog.alreadyIn", { n: skipped }) : ""));
@@ -438,7 +577,6 @@ export class Catalog {
     }
   }
 
-  /** Açık albümden hedefleri çıkarır (dosyalar yerinde kalır). */
   async removeFromAlbum(ids: number[] = this.targetIds()): Promise<void> {
     const v = this.view;
     if (v.kind !== "album" || ids.length === 0) return;
@@ -453,7 +591,6 @@ export class Catalog {
     }
   }
 
-  /** Dosyanın klasörünü dosya yöneticisinde açar. */
   async reveal(id: number): Promise<void> {
     try {
       const dir = await this.backend.revealMedia(id);
@@ -463,7 +600,6 @@ export class Catalog {
     }
   }
 
-  /** Medyayı sistemin varsayılan uygulamasında açar (video oynatıcı). */
   async openExternal(id: number): Promise<void> {
     try {
       await this.backend.openMedia(id);
@@ -472,15 +608,6 @@ export class Catalog {
     }
   }
 
-  /** Hedeflerin hepsi favori mi (menü ve düğme metni). */
-  allFavorite(ids: number[] = this.targetIds()): boolean {
-    void this.rev;
-    if (ids.length === 0) return false;
-    const want = new Set(ids);
-    return this.items.every((it) => !it || !want.has(it.id) || it.favorite);
-  }
-
-  /** Gösterinin sırası: işaretliler varsa yalnızca onlar, yoksa görünümün tamamı; `start` ilk sırada. */
   private slideOrder(start: number): number[] {
     let order: number[] = [];
     if (this.marked.size > 1) {
@@ -493,7 +620,6 @@ export class Catalog {
     const at = Math.max(0, order.indexOf(start));
     order = [...order.slice(at), ...order.slice(0, at)];
     if (this.slide.shuffle) {
-      // İlk öğe yerinde kalır, gerisi karıştırılır (Fisher–Yates).
       for (let i = order.length - 1; i > 1; i--) {
         const j = 1 + Math.floor(Math.random() * i);
         [order[i], order[j]] = [order[j] as number, order[i] as number];
@@ -502,7 +628,6 @@ export class Catalog {
     return order;
   }
 
-  /** Slayt gösterisini seçili öğeden başlatır (tam ekran). */
   startSlideshow(): void {
     if (this.total === 0) return;
     this.menu = null;
@@ -519,7 +644,6 @@ export class Catalog {
     void this.backend.setFullscreen(false);
   }
 
-  /** Sonraki (1) ya da önceki (-1) slayt; sonda başa döner. */
   slideStep(delta: 1 | -1): void {
     const s = this.slideshow;
     if (!s) return;
@@ -532,7 +656,6 @@ export class Catalog {
     if (this.slideshow) this.slideshow = { ...this.slideshow, paused };
   }
 
-  /** Süre ve karıştırma; saklanır. Gösteri sürerken karıştırma o andan itibaren uygulanır. */
   setSlide(patch: Partial<SlideOptions>): void {
     this.slide = { ...this.slide, ...patch };
     try {
@@ -547,7 +670,6 @@ export class Catalog {
     }
   }
 
-  /** Gösteri sırasında tuşlar. Döner: tuş işlendi mi. */
   slideKey(key: string): boolean {
     switch (key) {
       case "Escape":
@@ -578,34 +700,40 @@ export class Catalog {
     this.loupeActual = false;
   }
 
-  /** İyimser güncelleme; çekirdeğin döndürdüğü değer esastır, hata olursa geri alınır. */
-  async cull(req: CullRequest): Promise<void> {
+  /** İyimser güncelleme (favori, arşiv, açıklama); hata olursa geri alınır. */
+  async patchMedia(req: MediaPatchRequest): Promise<void> {
+    void patchRequestFor;
     const before = new Map<number, TileItem>();
     const index = new Map<number, number>();
     this.items.forEach((it, k) => {
       if (it && req.ids.includes(it.id)) {
         before.set(it.id, { ...it });
         index.set(it.id, k);
-        if (req.rating !== undefined) it.rating = req.rating;
-        if (req.label !== undefined) it.label = req.label === "none" ? null : req.label;
         if (req.favorite !== undefined) it.favorite = req.favorite;
+        if (req.archived !== undefined) it.archived = req.archived;
       }
     });
     this.rev++;
     try {
-      const results = await this.backend.setRatingLabelFavorite(req);
+      const results = await this.backend.updateMedia(req);
       for (const r of results) {
         const it = this.items[index.get(r.id) ?? -1];
         if (!it) continue;
-        it.rating = r.rating;
-        it.label = r.label;
         it.favorite = r.favorite;
-        if (r.sidecar === "failed") this.error = t("catalog.sidecarFailed");
+        it.archived = r.archived;
       }
-      if (this.detail && index.has(this.detail.id)) {
+      if (this.detail && req.ids.includes(this.detail.id)) {
         const r = results.find((x) => x.id === this.detail?.id);
-        if (r) this.detail = { ...this.detail, rating: r.rating, label: r.label, favorite: r.favorite };
+        if (r) {
+          this.detail = {
+            ...this.detail,
+            favorite: r.favorite,
+            archived: r.archived,
+            description: r.description,
+          };
+        }
       }
+      if (req.favorite !== undefined) void this.refreshSidebar();
     } catch (e) {
       for (const [id, prev] of before) {
         const k = index.get(id);

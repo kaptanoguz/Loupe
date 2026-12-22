@@ -80,12 +80,10 @@ pub enum SortMode {
     Relevance,
     TakenDesc,
     TakenAsc,
-    RatingDesc,
 }
 
 pub const DEFAULT_LIMIT: usize = 200;
 pub const MAX_LIMIT: usize = 10_000;
-const COLOR_LABELS: [&str; 5] = ["red", "yellow", "green", "blue", "purple"];
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -94,12 +92,11 @@ pub struct SearchQuery {
     pub place: Option<PlaceFilter>,
     pub time: Option<TimeFilter>,
     pub event_id: Option<i64>,
-    pub min_rating: Option<u8>,
     pub favorite: Option<bool>,
-    pub color_labels: Vec<String>,
+    pub archived: Option<bool>,
+    pub video: Option<bool>,
     pub camera_model: Option<String>,
-    pub lens_model: Option<String>,
-    /// Doğal dil: CLIP anlamsal arama + dosya/yer/etkinlik/kişi adlarında sözcük araması.
+    /// Doğal dil: CLIP anlamsal arama + açıklama/dosya/yer/etkinlik/kişi adlarında sözcük araması.
     pub text: Option<String>,
     pub limit: Option<usize>,
     pub sort: SortMode,
@@ -113,11 +110,10 @@ impl SearchQuery {
             || self.place.is_some()
             || self.time.is_some()
             || self.event_id.is_some()
-            || self.min_rating.is_some()
             || self.favorite.is_some()
-            || !self.color_labels.is_empty()
+            || self.archived.is_some()
+            || self.video.is_some()
             || self.camera_model.is_some()
-            || self.lens_model.is_some()
     }
 
     #[must_use]
@@ -137,12 +133,6 @@ impl SearchQuery {
             && p.ids.is_empty()
         {
             return bad("kişi süzgeci boş");
-        }
-        if self.min_rating.is_some_and(|r| r > 5) {
-            return bad("puan 0–5 olmalı");
-        }
-        if let Some(c) = self.color_labels.iter().find(|c| !COLOR_LABELS.contains(&c.as_str())) {
-            return Err(SearchError::Invalid(format!("bilinmeyen renk etiketi: {c}")));
         }
         if let Some(t) = &self.time {
             if t.month.is_some_and(|m| !(1..=12).contains(&m)) {

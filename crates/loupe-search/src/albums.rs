@@ -26,7 +26,6 @@ pub struct SmartAlbum {
 const fn sort_column(s: SortMode) -> &'static str {
     match s {
         SortMode::TakenAsc => "taken_asc",
-        SortMode::RatingDesc => "rating_desc",
         SortMode::Relevance | SortMode::TakenDesc => "taken_desc",
     }
 }

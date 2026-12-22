@@ -1,6 +1,7 @@
 <script lang="ts">
-  import Trash from "@lucide/svelte/icons/trash";
+  import Trash2 from "@lucide/svelte/icons/trash-2";
   import { onMount } from "svelte";
+  import { fade, scale } from "svelte/transition";
 
   import { count } from "../format";
   import { t } from "../i18n";
@@ -9,16 +10,38 @@
   interface Props {
     catalog: Catalog;
     ids: number[];
-    /** Onaylandı: çağıran siler, görünümü yeniler. */
-    onConfirm: (ids: number[]) => Promise<void>;
+    mode: "soft" | "purge" | "empty";
   }
 
-  let { catalog, ids, onConfirm }: Props = $props();
+  let { catalog, ids, mode }: Props = $props();
   let busy = $state(false);
   let cancelButton: HTMLButtonElement | undefined = $state();
 
-  // Varsayılan düğme "Vazgeç": Enter yanlışlıkla silmez.
   onMount(() => cancelButton?.focus());
+
+  const title = $derived(
+    mode === "empty"
+      ? t("trash.emptyTitle")
+      : mode === "purge"
+        ? t("trash.purgeTitle", { n: count(ids.length) })
+        : t("trash.title", { n: count(ids.length) }),
+  );
+
+  const body = $derived(
+    mode === "empty"
+      ? t("trash.emptyBody", { n: count(catalog.total) })
+      : mode === "purge"
+        ? t("trash.purgeBody")
+        : t("trash.body"),
+  );
+
+  const confirmText = $derived(
+    mode === "empty"
+      ? t("trash.emptyConfirm")
+      : mode === "purge"
+        ? t("trash.purgeConfirm")
+        : t("trash.confirm"),
+  );
 
   function close(): void {
     if (!busy) catalog.overlay = null;
@@ -27,7 +50,9 @@
   async function confirm(): Promise<void> {
     busy = true;
     try {
-      await onConfirm(ids);
+      if (mode === "empty") await catalog.emptyTrash();
+      else if (mode === "purge") await catalog.purge(ids);
+      else await catalog.softTrash(ids);
     } finally {
       busy = false;
       catalog.overlay = null;
@@ -39,23 +64,33 @@
   }
 </script>
 
-<div class="scrim fixed inset-0 z-30 flex items-center justify-center" role="presentation" onmousedown={onscrim}>
+<div
+  class="scrim fixed inset-0 z-30 flex items-center justify-center"
+  role="presentation"
+  onmousedown={onscrim}
+  transition:fade={{ duration: 150 }}
+>
   <div
-    class="flex w-[420px] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-sm border border-line bg-surface p-4"
+    class="flex w-[430px] max-w-[calc(100vw-32px)] flex-col gap-3.5 rounded-2xl border border-line bg-surface p-5 shadow-lg"
     role="alertdialog"
     aria-label={t("trash.label")}
     aria-modal="true"
+    transition:scale={{ start: 0.96, duration: 160 }}
   >
-    <h1 class="flex items-center gap-2 text-sm font-medium text-ink">
-      <Trash size={14} strokeWidth={1.5} />{t("trash.title", { n: count(ids.length) })}
+    <h1 class="flex items-center gap-2 text-base font-semibold text-ink">
+      <Trash2 size={16} strokeWidth={1.75} class="text-amber" />{title}
     </h1>
-    <p class="text-sm text-ink-2">
-      {t("trash.body")}
+    <p class="text-sm leading-relaxed text-ink-2">
+      {body}
     </p>
     <div class="flex justify-end gap-2">
       <button class="btn" bind:this={cancelButton} disabled={busy} onclick={close}>{t("common.cancel")}</button>
-      <button class="btn btn-primary" disabled={busy} onclick={confirm}>
-        {busy ? t("trash.moving") : t("trash.confirm")}
+      <button
+        class="btn {mode === 'soft' ? 'btn-primary' : 'border-amber bg-amber text-amber-ink hover:opacity-90'}"
+        disabled={busy}
+        onclick={confirm}
+      >
+        {busy ? t("trash.moving") : confirmText}
       </button>
     </div>
   </div>

@@ -38,6 +38,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { version: 5, name: "0005_ml_state", sql: include_str!("../migrations/0005_ml_state.sql") },
     Migration { version: 6, name: "0006_lan_cloud_local", sql: include_str!("../migrations/0006_lan_cloud_local.sql") },
     Migration { version: 7, name: "0007_web_devices", sql: include_str!("../migrations/0007_web_devices.sql") },
+    Migration { version: 8, name: "0008_immich_features", sql: include_str!("../migrations/0008_immich_features.sql") },
 ];
 
 /// Migrasyonlardan sonra var olması gereken tablolar (sanal tablolar dahil).

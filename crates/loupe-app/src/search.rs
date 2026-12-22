@@ -1,17 +1,15 @@
 //! Cmd/Ctrl+K paleti: serbest metin + süzgeç belirteçleri → [`SearchQuery`].
 //!
 //! ```text
-//! deniz kenarında gün batımı person:Ayşe place:Göreme rating:>=4 year:2026
+//! deniz kenarında gün batımı person:Ayşe place:Göreme favorite:yes year:2026
 //! ```
 //!
 //! - Belirteç `anahtar:değer`; boşluklu değer tırnakla yazılır
 //!   (`person:"Ayşe Yılmaz"`). Anahtarların Türkçesi de geçer (`kişi:`,
-//!   `yer:`, `etkinlik:`, `puan:`, `renk:`, `kamera:`, `objektif:`, `yıl:`,
-//!   `favori:`).
-//! - Adlar kimliğe burada çözülür (kişi adı → `persons.id`, yer → hiyerarşinin
-//!   eşleşen katmanı, etkinlik başlığı → `events.id`). Çözülemeyen belirteç
-//!   sorguya girmez, arayüzde kırmızı çip olarak kalır.
-//! - Geri kalan sözcükler doğal dil metnidir: CLIP (model varsa) ve adlarda
+//!   `yer:`, `etkinlik:`, `telefon:`/`kamera:`, `yıl:`, `favori:`, `arşiv:`, `video:`).
+//! - Adlar kimliğe burada çözülür. Çözülemeyen belirteç sorguya girmez,
+//!   arayüzde uyarı çipi olarak kalır.
+//! - Geri kalan sözcükler doğal dil metnidir: CLIP (model varsa) ve açıklama/adlarda
 //!   sözcük araması, RRF ile tek sırada.
 
 use std::sync::{Arc, Mutex};
@@ -39,12 +37,11 @@ pub enum ChipKind {
     Person,
     Place,
     Event,
-    Rating,
-    Color,
     Camera,
-    Lens,
     Year,
     Favorite,
+    Archived,
+    Video,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -131,47 +128,13 @@ fn key_of(k: &str) -> Option<ChipKind> {
         "person" | "kişi" | "kisi" | "p" => ChipKind::Person,
         "place" | "yer" | "konum" => ChipKind::Place,
         "event" | "etkinlik" => ChipKind::Event,
-        "rating" | "puan" | "yıldız" | "yildiz" => ChipKind::Rating,
-        "color" | "colour" | "renk" | "label" | "etiket" => ChipKind::Color,
-        "camera" | "kamera" => ChipKind::Camera,
-        "lens" | "objektif" => ChipKind::Lens,
+        "camera" | "kamera" | "device" | "telefon" | "cihaz" => ChipKind::Camera,
         "year" | "yıl" | "yil" | "date" | "tarih" => ChipKind::Year,
         "fav" | "favorite" | "favori" | "is" => ChipKind::Favorite,
+        "archived" | "archive" | "arşiv" | "arsiv" => ChipKind::Archived,
+        "video" | "type" | "tür" | "tur" => ChipKind::Video,
         _ => return None,
     })
-}
-
-/// Etiket rengi: Türkçe ve İngilizce adlar.
-#[must_use]
-pub fn color_of(v: &str) -> Option<&'static str> {
-    Some(match turkish_lowercase(v).as_str() {
-        "red" | "kırmızı" | "kirmizi" => "red",
-        "yellow" | "sarı" | "sari" => "yellow",
-        "green" | "yeşil" | "yesil" => "green",
-        "blue" | "mavi" => "blue",
-        "purple" | "mor" => "purple",
-        _ => return None,
-    })
-}
-
-/// `>=4`, `>3`, `4`, `=4`, `4+` → en düşük puan.
-#[must_use]
-pub fn rating_of(v: &str) -> Option<u8> {
-    let v = v.trim();
-    let (base, plus) = if let Some(r) = v.strip_prefix(">=").or_else(|| v.strip_prefix('≥')) {
-        (r, 0)
-    } else if let Some(r) = v.strip_prefix('>') {
-        (r, 1)
-    } else if let Some(r) = v.strip_prefix('=') {
-        (r, 0)
-    } else if let Some(r) = v.strip_suffix('+') {
-        (r, 0)
-    } else {
-        (v, 0)
-    };
-    let n: u8 = base.trim().parse().ok()?;
-    let n = n.checked_add(plus)?;
-    (n <= 5).then_some(n)
 }
 
 /// `2026`, `2026-10` ya da `2024..2026`.
@@ -220,7 +183,6 @@ fn quote(v: &str) -> String {
     if v.chars().any(char::is_whitespace) { format!("\"{v}\"") } else { v.to_owned() }
 }
 
-/// Kişi adı → kimlik: önce tam ad, sonra önek (en çok yüzü olan).
 fn resolve_person(c: &Connection, v: &str) -> rusqlite::Result<Option<(i64, String)>> {
     let exact = c
         .prepare_cached("SELECT id, name FROM persons WHERE is_hidden = 0 AND tr_lower(name) = ?1 ORDER BY id LIMIT 1")?
@@ -239,7 +201,6 @@ fn resolve_person(c: &Connection, v: &str) -> rusqlite::Result<Option<(i64, Stri
 
 const PLACE_LEVELS: [&str; 4] = ["locality", "admin2", "admin1", "country"];
 
-/// Yer adı → hiyerarşinin eşleşen en ince katmanı (yerleşim, ilçe, il, ülke).
 fn resolve_place(c: &Connection, v: &str) -> rusqlite::Result<Option<(PlaceFilter, String)>> {
     for exact in [true, false] {
         for col in PLACE_LEVELS {
@@ -261,7 +222,6 @@ fn resolve_place(c: &Connection, v: &str) -> rusqlite::Result<Option<(PlaceFilte
             }
         }
     }
-    // Ülke kodu (`TR`).
     if v.len() == 2 {
         let code = v.to_ascii_uppercase();
         let found: Option<String> = c
@@ -284,7 +244,6 @@ fn resolve_event(c: &Connection, v: &str) -> rusqlite::Result<Option<(i64, Strin
     .optional()
 }
 
-/// Kamera/objektif: süzgeç tam eşleşme ister; yazılanı katalogdaki adla değiştir.
 fn resolve_model(c: &Connection, col: &str, v: &str) -> rusqlite::Result<Option<String>> {
     c.prepare_cached(&format!(
         "SELECT {col} FROM media_files WHERE {col} IS NOT NULL AND tr_lower({col}) LIKE ?1 ESCAPE '\\'
@@ -315,8 +274,7 @@ pub fn parse(c: &Connection, input: &str, suggest: bool) -> AppResult<Parsed> {
         let mut chip = |label: String, ok: bool, error: Option<&str>| {
             chips.push(Chip { kind, raw: tok.clone(), label, ok, error: error.map(str::to_owned) });
         };
-        if v.is_empty() && kind != ChipKind::Favorite {
-            // Yazılmakta olan belirteç: yalnızca öneri.
+        if v.is_empty() && !matches!(kind, ChipKind::Favorite | ChipKind::Archived | ChipKind::Video) {
             continue;
         }
         match kind {
@@ -343,35 +301,12 @@ pub fn parse(c: &Connection, input: &str, suggest: bool) -> AppResult<Parsed> {
                 }
                 None => chip(v.to_owned(), false, Some("etkinlik bulunamadı")),
             },
-            ChipKind::Rating => match rating_of(v) {
-                Some(r) => {
-                    q.min_rating = Some(r);
-                    chip(format!("≥ {r} yıldız"), true, None);
-                }
-                None => chip(v.to_owned(), false, Some("puan 0–5; yalnızca ≥ desteklenir")),
-            },
-            ChipKind::Color => match color_of(v) {
-                Some(col) => {
-                    if !q.color_labels.iter().any(|x| x == col) {
-                        q.color_labels.push(col.to_owned());
-                    }
-                    chip(col.to_owned(), true, None);
-                }
-                None => chip(v.to_owned(), false, Some("renk: kırmızı, sarı, yeşil, mavi, mor")),
-            },
             ChipKind::Camera => match resolve_model(c, "camera_model", v)? {
                 Some(m) => {
                     q.camera_model = Some(m.clone());
                     chip(m, true, None);
                 }
-                None => chip(v.to_owned(), false, Some("kamera bulunamadı")),
-            },
-            ChipKind::Lens => match resolve_model(c, "lens_model", v)? {
-                Some(m) => {
-                    q.lens_model = Some(m.clone());
-                    chip(m, true, None);
-                }
-                None => chip(v.to_owned(), false, Some("objektif bulunamadı")),
+                None => chip(v.to_owned(), false, Some("cihaz bulunamadı")),
             },
             ChipKind::Year => match year_of(v) {
                 Some(t) => {
@@ -385,8 +320,35 @@ pub fn parse(c: &Connection, input: &str, suggest: bool) -> AppResult<Parsed> {
                 if matches!(lv.as_str(), "" | "true" | "evet" | "yes" | "1" | "fav" | "favori" | "favorite") {
                     q.favorite = Some(true);
                     chip("Favoriler".into(), true, None);
+                } else if matches!(lv.as_str(), "archived" | "archive" | "arşiv" | "arsiv") {
+                    q.archived = Some(true);
+                    chip("Arşiv".into(), true, None);
+                } else if lv == "video" {
+                    q.video = Some(true);
+                    chip("Videolar".into(), true, None);
                 } else {
                     chip(v.to_owned(), false, Some("favori: evet"));
+                }
+            }
+            ChipKind::Archived => {
+                let lv = turkish_lowercase(v);
+                if matches!(lv.as_str(), "" | "true" | "evet" | "yes" | "1") {
+                    q.archived = Some(true);
+                    chip("Arşiv".into(), true, None);
+                } else {
+                    chip(v.to_owned(), false, Some("arşiv: evet"));
+                }
+            }
+            ChipKind::Video => {
+                let lv = turkish_lowercase(v);
+                if matches!(lv.as_str(), "" | "true" | "evet" | "yes" | "1" | "video") {
+                    q.video = Some(true);
+                    chip("Videolar".into(), true, None);
+                } else if matches!(lv.as_str(), "photo" | "foto" | "fotoğraf" | "fotograf" | "false" | "hayır") {
+                    q.video = Some(false);
+                    chip("Fotoğraflar".into(), true, None);
+                } else {
+                    chip(v.to_owned(), false, Some("tür: video veya fotoğraf"));
                 }
             }
         }
@@ -401,9 +363,7 @@ pub fn parse(c: &Connection, input: &str, suggest: bool) -> AppResult<Parsed> {
     Ok(Parsed { query: q, chips, suggestions })
 }
 
-/// Son belirteç için öneriler: `person:ay` → kişiler; düz sözcük → her türden eşleşen ad.
 fn suggestions(c: &Connection, input: &str, tokens: &[String]) -> AppResult<Vec<Suggestion>> {
-    // Boşlukla bitiyorsa son belirteç tamamlanmıştır.
     if input.ends_with(char::is_whitespace) {
         return Ok(Vec::new());
     }
@@ -440,7 +400,8 @@ fn suggestions(c: &Connection, input: &str, tokens: &[String]) -> AppResult<Vec<
             .prepare_cached(
                 "SELECT name, count(*) FROM (
                    SELECT COALESCE(l.locality, l.admin2, l.admin1, l.country) AS name
-                     FROM media_files m JOIN locations l ON l.id = m.location_id WHERE m.soft_deleted_at IS NULL)
+                     FROM media_files m JOIN locations l ON l.id = m.location_id
+                    WHERE m.soft_deleted_at IS NULL AND m.is_archived = 0)
                   WHERE tr_lower(name) LIKE ?1 ESCAPE '\\' GROUP BY name ORDER BY count(*) DESC LIMIT ?2",
             )?
             .query_map(rusqlite::params![pat, n], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -482,38 +443,11 @@ fn suggestions(c: &Connection, input: &str, tokens: &[String]) -> AppResult<Vec<
             detail: Some(format!("{count} fotoğraf")),
         }));
     }
-    if kind == Some(ChipKind::Color) {
-        for (tr, en) in
-            [("kırmızı", "red"), ("sarı", "yellow"), ("yeşil", "green"), ("mavi", "blue"), ("mor", "purple")]
-        {
-            let p = turkish_lowercase(prefix);
-            if tr.starts_with(&p) || en.starts_with(&p) {
-                out.push(Suggestion {
-                    kind: ChipKind::Color,
-                    label: tr.to_owned(),
-                    insert: format!("color:{tr}"),
-                    detail: None,
-                });
-            }
-        }
-    }
-    if kind == Some(ChipKind::Rating) {
-        for r in (1..=5u8).rev() {
-            out.push(Suggestion {
-                kind: ChipKind::Rating,
-                label: format!("≥ {r} yıldız"),
-                insert: format!("rating:>={r}"),
-                detail: None,
-            });
-        }
-    }
     Ok(out)
 }
 
 // ───────────────────────────── çalıştırma ─────────────────────────────
 
-/// Sıralı arama sonuçlarının küçük önbelleği (sorgu JSON'u → kimlikler).
-/// (sorgu JSON'u, zaman, kimlikler)
 type RankSlot = (String, Instant, Arc<Vec<i64>>);
 
 #[derive(Debug, Default)]
@@ -538,7 +472,6 @@ impl RankCache {
         }
     }
 
-    /// Katalog değişti (ad, puan, yeni medya): önbellek boşalır.
     pub fn clear(&self) {
         if let Ok(mut s) = self.slots.lock() {
             s.clear();
@@ -546,7 +479,6 @@ impl RankCache {
     }
 }
 
-/// Metinli sorgunun alaka sırasıyla kimlikleri (önbellekten ya da motordan).
 pub fn ranked_ids(engine: &SearchEngine, cache: &RankCache, q: &SearchQuery) -> AppResult<Arc<Vec<i64>>> {
     let mut q = q.clone();
     q.limit = Some(q.limit.unwrap_or(RANKED_LIMIT).min(loupe_search::query::MAX_LIMIT));
@@ -560,7 +492,6 @@ pub fn ranked_ids(engine: &SearchEngine, cache: &RankCache, q: &SearchQuery) -> 
     Ok(ids)
 }
 
-/// Paletin tek isteği: ayrıştır, öner, ilk sonuçları getir.
 pub fn palette(engine: &SearchEngine, cache: &RankCache, req: &PaletteRequest) -> AppResult<PaletteResult> {
     let started = Instant::now();
     if req.input.chars().count() > 500 {
@@ -597,7 +528,6 @@ pub fn palette(engine: &SearchEngine, cache: &RankCache, req: &PaletteRequest) -
     })
 }
 
-/// Etkin aramayı akıllı albüm olarak saklar (kenar çubuğunda görünür).
 pub fn save_smart_album(pool: &Pool, name: &str, query: &SearchQuery, pinned: bool) -> AppResult<SmartAlbumDto> {
     if !query.has_filters() && query.text().is_none() {
         return Err(AppError::Invalid("boş arama akıllı albüm olamaz".into()));
@@ -635,21 +565,13 @@ mod tests {
     #[test]
     fn tokens_respect_quotes() {
         assert_eq!(
-            tokenize(r#"gün batımı person:"Ayşe Yılmaz"  rating:>=4"#),
-            ["gün", "batımı", "person:Ayşe Yılmaz", "rating:>=4"]
+            tokenize(r#"gün batımı person:"Ayşe Yılmaz"  favorite:yes"#),
+            ["gün", "batımı", "person:Ayşe Yılmaz", "favorite:yes"]
         );
     }
 
     #[test]
-    fn rating_color_year() {
-        assert_eq!(rating_of(">=4"), Some(4));
-        assert_eq!(rating_of(">3"), Some(4));
-        assert_eq!(rating_of("5+"), Some(5));
-        assert_eq!(rating_of(">5"), None);
-        assert_eq!(rating_of("<3"), None);
-        assert_eq!(color_of("Kırmızı"), Some("red"));
-        assert_eq!(color_of("BLUE"), Some("blue"));
-        assert_eq!(color_of("turuncu"), None);
+    fn year_parsing() {
         assert_eq!(year_of("2026").and_then(|t| t.year), Some(2026));
         assert_eq!(year_of("2026-10").and_then(|t| t.month), Some(10));
         let r = year_of("2024..2025").unwrap();

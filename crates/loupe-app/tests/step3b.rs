@@ -173,14 +173,14 @@ fn ai_people_events_and_palette_end_to_end() {
     assert_eq!(fx.core.people().unwrap().named[0].face_count, 4);
     assert_eq!(fx.core.rename_person(ayse, "Ayşe Yılmaz").unwrap(), ayse);
 
-    // ── Palet: belirteçler kimliğe çözülür, bilinmeyen kırmızı çip olur.
+    // ── Palet: belirteçler kimliğe çözülür, bilinmeyen uyarı çipi olur.
     let r = fx.palette("person:ayş");
     assert!(r.suggestions.iter().any(|s| s.insert == "person:\"Ayşe Yılmaz\""), "{:?}", r.suggestions);
-    let r = fx.palette(r#"person:"ayşe yılmaz" rating:>=0 "#);
+    let r = fx.palette(r#"person:"ayşe yılmaz" year:2025 "#);
     assert!(r.chips.iter().all(|c| c.ok), "{:?}", r.chips);
     assert_eq!(r.total, 4);
     assert!(r.searched && r.text.is_none());
-    let r = fx.palette("person:Zeynep color:turuncu year:2025");
+    let r = fx.palette("person:Zeynep place:Mars year:2025");
     assert_eq!(r.chips.iter().filter(|c| !c.ok).count(), 2, "{:?}", r.chips);
     assert_eq!(r.query.time.and_then(|t| t.year), Some(2025));
     assert_eq!(r.total, 6);
@@ -462,6 +462,7 @@ async fn pairing_qr_devices_cloud_settings_and_recovery_key() {
     assert_eq!(fs::read_dir(&secrets_dir).unwrap().count(), before - 1);
 
     // Şifreli yerel hedef gerçekten yedekler (cihaz anahtarı + kurtarma alıcısı).
+    fx.core.start_cloud_sync().unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let st = fx.core.network().cloud_status().unwrap();

@@ -8,13 +8,10 @@ use std::sync::{Arc, Mutex};
 
 use http::{Method, Request, StatusCode};
 use image::GenericImageView;
-use loupe_core::{Blake3Hash, ColorLabel, TakenAtSource};
+use loupe_core::{Blake3Hash, TakenAtSource};
 use loupe_media::geo::haversine_km;
 use loupe_media::thumb::{ImageBackend, SourceKind, ThumbFormat, webp_dimensions};
-use loupe_media::{
-    GeoIndex, MediaError, Sidecar, SidecarData, ThumbCache, ThumbProtocol, ThumbSize, Thumbnailer, format_dms,
-    read_metadata,
-};
+use loupe_media::{GeoIndex, MediaError, ThumbCache, ThumbProtocol, ThumbSize, Thumbnailer, format_dms, read_metadata};
 use tempfile::TempDir;
 
 fn fixture(rel: &str) -> PathBuf {
@@ -181,38 +178,6 @@ fn applies_exif_orientation() {
     }
 }
 
-/// IFD0'ında `JPEGInterchangeFormat` ile gömülü önizleme taşıyan en küçük NEF benzeri dosya.
-fn synthetic_nef(preview: &[u8]) -> Vec<u8> {
-    let mut f = b"II*\0".to_vec();
-    f.extend_from_slice(&8u32.to_le_bytes());
-    f.extend_from_slice(&2u16.to_le_bytes());
-    let data_off = 8 + 2 + 2 * 12 + 4;
-    for (tag, val) in [(0x0201u16, data_off), (0x0202, u32::try_from(preview.len()).unwrap())] {
-        f.extend_from_slice(&tag.to_le_bytes());
-        f.extend_from_slice(&4u16.to_le_bytes());
-        f.extend_from_slice(&1u32.to_le_bytes());
-        f.extend_from_slice(&val.to_le_bytes());
-    }
-    f.extend_from_slice(&0u32.to_le_bytes());
-    f.extend_from_slice(preview);
-    f
-}
-
-#[test]
-fn raw_thumbnail_comes_from_embedded_preview() {
-    let dir = tempfile::tempdir().unwrap();
-    let nef = dir.path().join("DSC_0001.NEF");
-    std::fs::write(&nef, synthetic_nef(&std::fs::read(fixture("exif/goreme_canon_r6.jpg")).unwrap())).unwrap();
-    let t = thumbnailer(&dir);
-    let g = t.generate(&nef, &hash_file(&nef), None, &[ThumbSize::Md]).unwrap();
-    assert_eq!((g[0].width, g[0].height, g[0].source_kind), (768, 512, SourceKind::EmbeddedPreview));
-
-    let bare = dir.path().join("EMPTY.NEF");
-    std::fs::write(&bare, b"II*\0\x08\0\0\0\0\0\0\0\0\0").unwrap();
-    let err = t.generate(&bare, &hash_file(&bare), None, &[ThumbSize::Sm]).unwrap_err();
-    assert!(matches!(err, MediaError::NoEmbeddedPreview(_)) && err.is_permanent());
-}
-
 #[test]
 fn corrupt_images_fail_permanently_without_panicking() {
     let dir = tempfile::tempdir().unwrap();
@@ -287,64 +252,6 @@ fn thumb_protocol_serves_raw_webp_bytes() {
     assert_eq!(get("thumb://xl/abc".into()).status(), StatusCode::BAD_REQUEST);
     let post = proto.handle(&Request::builder().method(Method::POST).uri(&uri).body(()).unwrap());
     assert_eq!(post.status(), StatusCode::METHOD_NOT_ALLOWED);
-}
-
-// ──────────────────────────────── Sidecar ────────────────────────────────
-
-#[test]
-fn sidecars_round_trip_without_touching_the_original() {
-    let dir = tempfile::tempdir().unwrap();
-    let raw = dir.path().join("IMG_0001.CR2");
-    std::fs::write(&raw, b"orijinal RAW baytlari").unwrap();
-    let before = hash_file(&raw);
-
-    let sc = Sidecar::for_media(&raw);
-    assert_eq!(sc.read().unwrap(), None);
-    let data = SidecarData {
-        rating: Some(4),
-        color_label: Some(ColorLabel::Blue),
-        tags: vec!["Kapadokya".into()],
-        favorite: Some(true),
-    };
-    sc.write(&data).unwrap();
-    assert_eq!(sc.xmp_path(), dir.path().join("IMG_0001.CR2.xmp"));
-    assert_eq!(sc.read().unwrap(), Some(data.clone()));
-    assert_eq!(hash_file(&raw), before, "orijinal dosya değişmemeli");
-
-    // JSON'daki bilinmeyen alanlar korunur.
-    let json_path = sc.json_path();
-    let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&json_path).unwrap()).unwrap();
-    v["edits"] = serde_json::json!([{ "op": "crop", "rect": [0, 0, 10, 10] }]);
-    std::fs::write(&json_path, serde_json::to_vec(&v).unwrap()).unwrap();
-    sc.write(&SidecarData { rating: Some(1), ..data }).unwrap();
-    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&json_path).unwrap()).unwrap();
-    assert_eq!(v["rating"], 1);
-    assert_eq!(v["favorite"], true);
-    assert_eq!(v["edits"][0]["op"], "crop");
-}
-
-#[test]
-fn lightroom_style_xmp_is_found_and_updated_in_place() {
-    let dir = tempfile::tempdir().unwrap();
-    let raw = dir.path().join("DSC_0412.NEF");
-    std::fs::write(&raw, b"x").unwrap();
-    let lr = dir.path().join("DSC_0412.xmp");
-    std::fs::write(
-        &lr,
-        r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
- <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
-   xmp:Rating="3" crs:Exposure2012="+0.35"/>
-</rdf:RDF></x:xmpmeta>"#,
-    )
-    .unwrap();
-    let sc = Sidecar::for_media(&raw);
-    assert_eq!(sc.read().unwrap().unwrap().rating, Some(3));
-    assert_eq!(sc.xmp_path(), lr);
-    sc.write(&SidecarData { rating: Some(5), color_label: None, tags: vec![], favorite: None }).unwrap();
-    let text = std::fs::read_to_string(&lr).unwrap();
-    assert!(text.contains("crs:Exposure2012=\"+0.35\""), "{text}");
-    assert!(!dir.path().join("DSC_0412.NEF.xmp").exists());
-    assert_eq!(sc.read().unwrap().unwrap().rating, Some(5));
 }
 
 /// `vips` özelliği: `vipsthumbnail` kuruluysa (CI'da kurulur) aynı sözleşmeyi sağlamalı.

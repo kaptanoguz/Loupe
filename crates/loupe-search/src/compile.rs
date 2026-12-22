@@ -39,6 +39,11 @@ pub fn compile(q: &SearchQuery) -> Compiled {
         format!("?{}", p.len())
     };
 
+    // Varsayılan olarak arşivlenmiş öğeler arama sonuçlarına girmez.
+    let want_archived = q.archived.unwrap_or(false);
+    let arch_ph = bind(&mut p, Value::Integer(i64::from(want_archived)));
+    w.push(format!("m.is_archived = {arch_ph}"));
+
     if let Some(persons) = &q.persons {
         match persons.mode {
             Match::All => {
@@ -86,7 +91,6 @@ pub fn compile(q: &SearchQuery) -> Compiled {
         if let Some(r) = place.radius {
             let (la, lo, km) =
                 (bind(&mut p, Value::Real(r.lat)), bind(&mut p, Value::Real(r.lon)), bind(&mut p, Value::Real(r.km)));
-            // Enlem kutusu ucuz ön süzgeç; kesin karar büyük çember uzaklığı.
             let dlat = bind(&mut p, Value::Real(r.km / 111.0));
             w.push(format!(
                 "m.gps_lat BETWEEN {la} - {dlat} AND {la} + {dlat} AND haversine_km(m.gps_lat, m.gps_lon, {la}, {lo}) <= {km}"
@@ -118,23 +122,20 @@ pub fn compile(q: &SearchQuery) -> Compiled {
                       AND em.source <> 'user_excluded')"
         ));
     }
-    if let Some(r) = q.min_rating {
-        let ph = bind(&mut p, Value::Integer(i64::from(r)));
-        w.push(format!("m.rating >= {ph}"));
-    }
     if let Some(f) = q.favorite {
         let ph = bind(&mut p, Value::Integer(i64::from(f)));
         w.push(format!("m.is_favorite = {ph}"));
     }
-    if !q.color_labels.is_empty() {
-        let phs: Vec<String> = q.color_labels.iter().map(|c| bind(&mut p, Value::Text(c.clone()))).collect();
-        w.push(format!("m.color_label IN ({})", phs.join(", ")));
-    }
-    for (col, val) in [("m.camera_model", &q.camera_model), ("m.lens_model", &q.lens_model)] {
-        if let Some(v) = val {
-            let ph = bind(&mut p, Value::Text(v.trim().to_owned()));
-            w.push(format!("{col} = {ph} COLLATE NOCASE"));
+    if let Some(v) = q.video {
+        if v {
+            w.push("m.file_type = 'video'".into());
+        } else {
+            w.push("m.file_type <> 'video'".into());
         }
+    }
+    if let Some(v) = &q.camera_model {
+        let ph = bind(&mut p, Value::Text(v.trim().to_owned()));
+        w.push(format!("m.camera_model = {ph} COLLATE NOCASE"));
     }
 
     Compiled { where_sql: w.join("\n   AND "), params: p }
@@ -146,14 +147,13 @@ pub const fn order_by(sort: SortMode) -> &'static str {
     match sort {
         SortMode::Relevance | SortMode::TakenDesc => "m.taken_at_utc DESC, m.id DESC",
         SortMode::TakenAsc => "m.taken_at_utc ASC, m.id ASC",
-        SortMode::RatingDesc => "m.rating DESC, m.taken_at_utc DESC, m.id DESC",
     }
 }
 
 /// Sözcük araması için medyanın aranabilir metni (Türkçe küçük harf):
-/// dosya adı, yer hiyerarşisi, etkinlik başlıkları ve kişi adları.
+/// açıklama/not, dosya adı, yer hiyerarşisi, etkinlik başlıkları ve kişi adları.
 pub const HAYSTACK: &str =
-    "tr_lower(m.original_filename || ' ' || COALESCE(l.locality, '') || ' ' || COALESCE(l.admin2, '')
+    "tr_lower(m.original_filename || ' ' || COALESCE(m.description, '') || ' ' || COALESCE(l.locality, '') || ' ' || COALESCE(l.admin2, '')
     || ' ' || COALESCE(l.admin1, '') || ' ' || COALESCE(l.country, '') || ' ' || COALESCE(l.user_label, '')
     || ' ' || COALESCE((SELECT group_concat(e.title, ' ') FROM event_media em JOIN events e ON e.id = em.event_id
                         WHERE em.media_id = m.id AND em.source <> 'user_excluded'), '')

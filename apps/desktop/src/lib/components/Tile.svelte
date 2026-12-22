@@ -1,8 +1,9 @@
 <script lang="ts">
+  import Check from "@lucide/svelte/icons/check";
   import Heart from "@lucide/svelte/icons/heart";
+  import Play from "@lucide/svelte/icons/play";
 
-  import type { ColorLabel, SyncState } from "../api/types";
-  import { LABEL_BG, LABEL_NAME } from "../design/labels";
+  import type { SyncState } from "../api/types";
   import { THUMB_RETRIES, THUMB_RETRY_MS } from "../design/layout";
   import { clock } from "../format";
   import { t } from "../i18n";
@@ -15,24 +16,34 @@
     w: number;
     h: number;
     selected: boolean;
-    /** Sayfa henüz gelmediyse false: yalnızca boş yüzey. */
+    marked: boolean;
     ready: boolean;
-    rating: number;
-    label: ColorLabel | null;
     favorite: boolean;
-    raw: string | null;
     video: boolean;
-    /** Video süresi (ms). */
     duration: number | null;
     sync: SyncState;
+    onToggleMark?: (idx: number) => void;
   }
 
-  let { idx, src, x, y, w, h, selected, ready, rating, label, favorite, raw, video, duration, sync }: Props = $props();
-  /** Küçük karolarda göstergeler kalabalık etmesin. */
-  const compact = $derived(h < 100 || w < 90);
+  let {
+    idx,
+    src,
+    x,
+    y,
+    w,
+    h,
+    selected,
+    marked,
+    ready,
+    favorite,
+    video,
+    duration,
+    sync,
+    onToggleMark,
+  }: Props = $props();
 
-  // Önbellekte olmayan boyut 404 döner ve çekirdek onu öne alır; birkaç kez,
-  // artan aralıkla yeniden denenir (sorgu dizesi URI çözümlemesinde yok sayılır).
+  const compact = $derived(h < 96 || w < 86);
+
   let attempt = $state(0);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const url = $derived(attempt > 0 && src ? `${src}?r=${attempt}` : src);
@@ -51,8 +62,9 @@
 </script>
 
 <div
-  class="tile"
+  class="tile group"
   class:selected
+  data-marked={marked ? "true" : undefined}
   style:transform="translate3d({x}px, {y}px, 0)"
   style:width="{w}px"
   style:height="{h}px"
@@ -66,20 +78,39 @@
     <img src={url} alt="" decoding="async" draggable="false" {onerror} />
   {/if}
   {#if ready}
-    {#if rating > 0 || favorite}
-      <span class="data scrim absolute top-1 left-1 flex h-4 items-center gap-1 px-1 text-2xs text-ink">
-        {#if favorite}<Heart size={10} strokeWidth={1.5} class="fill-ink" aria-label={t("tile.favorite")} />{/if}
-        {#if rating > 0}<span aria-label={t("tile.stars", { n: rating })}>{compact ? `★${rating}` : "★".repeat(rating)}</span>{/if}
+    {#if !compact && onToggleMark}
+      <button
+        type="button"
+        class="absolute top-1.5 left-1.5 flex size-5 items-center justify-center rounded-full border transition-opacity {marked
+          ? 'border-accent bg-accent text-accent-ink opacity-100 shadow-sm'
+          : 'media-badge border-line-strong/80 opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}"
+        aria-label={t("tile.select")}
+        aria-pressed={marked}
+        onclick={(e) => {
+          e.stopPropagation();
+          onToggleMark(idx);
+        }}
+      >
+        <Check size={12} strokeWidth={2.5} />
+      </button>
+    {/if}
+
+    {#if favorite}
+      <span
+        class="media-badge pointer-events-none absolute bottom-1.5 left-1.5 flex size-5 items-center justify-center rounded-full"
+        aria-label={t("tile.favorite")}
+      >
+        <Heart size={11} strokeWidth={2} class="fill-heart text-heart" />
       </span>
     {/if}
-    {#if (raw || video) && !compact}
-      <span class="data hairline scrim absolute top-1 right-1 h-4 px-1 text-2xs leading-3.5 text-ink-2">
-        {video ? (duration ? clock(duration / 1000) : "VID") : raw}
+
+    {#if video && !compact}
+      <span class="media-badge data pointer-events-none absolute top-1.5 right-1.5 flex h-5 items-center gap-1 rounded-full px-2 text-2xs">
+        <Play size={9} strokeWidth={2.2} class="fill-current" />
+        {duration ? clock(duration / 1000) : "VID"}
       </span>
     {/if}
-    {#if label}
-      <span class="label-dot {LABEL_BG[label]}" aria-label={t("tile.label", { label: LABEL_NAME[label] })}></span>
-    {/if}
+
     <span class="sync-dot" data-sync={sync}></span>
   {/if}
 </div>

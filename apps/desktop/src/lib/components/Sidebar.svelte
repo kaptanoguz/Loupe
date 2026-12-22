@@ -1,22 +1,28 @@
 <script lang="ts">
+  import Archive from "@lucide/svelte/icons/archive";
   import Calendar from "@lucide/svelte/icons/calendar";
   import CommandIcon from "@lucide/svelte/icons/command";
+  import Compass from "@lucide/svelte/icons/compass";
+  import Copy from "@lucide/svelte/icons/copy";
+  import Film from "@lucide/svelte/icons/film";
   import FolderMinus from "@lucide/svelte/icons/folder-minus";
   import FolderPlus from "@lucide/svelte/icons/folder-plus";
-  import Film from "@lucide/svelte/icons/film";
-  import Heart from "@lucide/svelte/icons/heart";
   import GalleryVerticalEnd from "@lucide/svelte/icons/gallery-vertical-end";
+  import Heart from "@lucide/svelte/icons/heart";
   import MapIcon from "@lucide/svelte/icons/map";
+  import Moon from "@lucide/svelte/icons/moon";
   import Plus from "@lucide/svelte/icons/plus";
   import ScanFace from "@lucide/svelte/icons/scan-face";
-  import Smartphone from "@lucide/svelte/icons/smartphone";
   import SlidersHorizontal from "@lucide/svelte/icons/sliders-horizontal";
+  import Smartphone from "@lucide/svelte/icons/smartphone";
   import SquareLibrary from "@lucide/svelte/icons/square-library";
+  import Sun from "@lucide/svelte/icons/sun";
+  import Trash2 from "@lucide/svelte/icons/trash-2";
   import WandSparkles from "@lucide/svelte/icons/wand-sparkles";
   import Wifi from "@lucide/svelte/icons/wifi";
   import type { Component } from "svelte";
 
-  import type { ImportSessionDto, LibraryDto, View, ViewKey } from "../api/types";
+  import type { ImportSessionDto, LibraryDto, PhoneDto, View, ViewKey } from "../api/types";
   import { bytes, count, shortUuid } from "../format";
   import { t } from "../i18n";
   import { type Catalog, sameView } from "../state/catalog.svelte";
@@ -25,15 +31,15 @@
     catalog: Catalog;
     onAddFolder: () => void;
     onImport: () => void;
-    onImportIphone: () => void;
+    onImportPhone: (phone?: PhoneDto) => void;
     onRemoveLibrary: (id: number) => Promise<void>;
-    searchingIphone: boolean;
+    searchingPhone: boolean;
     importing: ImportSessionDto | null;
   }
 
-  let { catalog, onAddFolder, onImport, onImportIphone, onRemoveLibrary, searchingIphone, importing }: Props =
+  let { catalog, onAddFolder, onImport, onImportPhone, onRemoveLibrary, searchingPhone, importing }: Props =
     $props();
-  /** Kaldırma onayı bekleyen kütüphane. */
+
   let confirming = $state<number | null>(null);
   let removing = $state(false);
 
@@ -47,23 +53,30 @@
     }
   }
 
-  const VIEWS: { key: ViewKey; name: string; icon: Component }[] = [
-    { key: "all", name: t("view.all"), icon: GalleryVerticalEnd },
-    { key: "favorites", name: t("view.favorites"), icon: Heart },
-    { key: "videos", name: t("view.videos"), icon: Film },
-    { key: "events", name: t("view.events"), icon: Calendar },
-    { key: "people", name: t("view.people"), icon: ScanFace },
-    { key: "places", name: t("view.places"), icon: MapIcon },
+  const VIEWS: { key: ViewKey; name: string; icon: Component; showCount?: boolean }[] = [
+    { key: "all", name: t("view.all"), icon: GalleryVerticalEnd, showCount: true },
+    { key: "explore", name: t("view.explore"), icon: Compass, showCount: false },
+    { key: "favorites", name: t("view.favorites"), icon: Heart, showCount: true },
+    { key: "videos", name: t("view.videos"), icon: Film, showCount: true },
+    { key: "events", name: t("view.events"), icon: Calendar, showCount: true },
+    { key: "people", name: t("view.people"), icon: ScanFace, showCount: true },
+    { key: "places", name: t("view.places"), icon: MapIcon, showCount: true },
   ];
 
+  const UTILITIES: { key: ViewKey; name: string; icon: Component }[] = [
+    { key: "duplicates", name: t("view.duplicates"), icon: Copy },
+    { key: "archived", name: t("view.archived"), icon: Archive },
+    { key: "trash", name: t("view.trash"), icon: Trash2 },
+  ];
 
   const counts = $derived(new Map(catalog.sidebar?.views.map((v) => [v.key, v.count]) ?? []));
+  const phones = $derived(catalog.status?.phones ?? []);
 
   const libraryView = (id: number): View => ({ kind: "library", id });
   const albumView = (id: number): View => ({ kind: "smart_album", id });
   const manualView = (id: number): View => ({ kind: "album", id });
+  const simpleView = (kind: ViewKey): View => ({ kind });
 
-  /** Yeni albüm adı girilirken açık. */
   let naming = $state(false);
   let newName = $state("");
 
@@ -95,11 +108,9 @@
       newName = "";
     }
   }
-  const simpleView = (kind: ViewKey): View => ({ kind });
 
   function active(v: View): boolean {
     const cur = catalog.view;
-    // Tek kişi / tek etkinlik açıkken üst görünüm vurgulu kalır.
     if (v.kind === "people" && (cur.kind === "person" || cur.kind === "cluster")) return true;
     if (v.kind === "events" && cur.kind === "event") return true;
     return sameView(v, cur);
@@ -120,28 +131,28 @@
 </script>
 
 <nav class="flex h-full w-sidebar shrink-0 flex-col border-r border-line bg-surface" aria-label={t("sidebar.label")}>
-  <div class="flex-1 overflow-y-auto py-2">
-    <h2 class="label px-3 pt-1 pb-1">{t("settings.libraries")}</h2>
-    <ul>
+  <div class="flex-1 overflow-y-auto py-2.5">
+    <h2 class="label px-3.5 pt-1 pb-1.5">{t("settings.libraries")}</h2>
+    <ul class="px-2">
       {#each catalog.sidebar?.libraries ?? [] as lib (lib.id)}
         {@const view = libraryView(lib.id)}
         <li class="group relative">
           <button
-            class="flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-raised"
+            class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-raised"
             class:bg-raised={active(view)}
             onclick={() => catalog.open(view)}
             title={libTitle(lib)}
           >
             <span
-              class="size-1.5 shrink-0 border {lib.state === 'online'
-                ? 'border-ink bg-ink'
+              class="size-2 shrink-0 rounded-full {lib.state === 'online'
+                ? 'bg-emerald'
                 : lib.state === 'error'
-                  ? 'border-amber bg-amber'
-                  : 'border-ink-3'}"
+                  ? 'bg-amber'
+                  : 'border border-ink-3'}"
               aria-label={lib.state}
             ></span>
             <span class="min-w-0 flex-1">
-              <span class="block truncate text-sm {lib.state === 'online' ? 'text-ink' : 'text-ink-3'}">{lib.name}</span>
+              <span class="block truncate text-sm font-medium {lib.state === 'online' ? 'text-ink' : 'text-ink-3'}">{lib.name}</span>
               <span class="data block truncate text-2xs text-ink-3">
                 {shortUuid(lib.volumeUuid ?? lib.uuid)} · {lib.state === "online"
                   ? t("sidebar.free", { size: bytes(lib.freeBytes) })
@@ -151,7 +162,7 @@
             <span class="data text-2xs text-ink-3 group-hover:invisible">{count(lib.mediaCount)}</span>
           </button>
           <button
-            class="absolute top-1 right-2 hidden p-1 text-ink-3 group-hover:block hover:text-ink"
+            class="absolute top-1.5 right-2 hidden rounded-md p-1 text-ink-3 group-hover:block hover:text-ink"
             onclick={() => (confirming = lib.id)}
             title={t("sidebar.removeTitle")}
             aria-label={t("sidebar.removeLabel", { name: lib.name })}
@@ -159,7 +170,7 @@
             <FolderMinus size={14} strokeWidth={1.5} />
           </button>
           {#if confirming === lib.id}
-            <div class="border-y border-line bg-raised px-3 py-2 text-xs" role="alertdialog" aria-label={t("sidebar.removeFolder")}>
+            <div class="my-1 rounded-lg border border-line bg-raised px-3 py-2 text-xs" role="alertdialog" aria-label={t("sidebar.removeFolder")}>
               <p class="text-ink">
                 {t("sidebar.removeBody", { n: count(lib.mediaCount) })}
               </p>
@@ -173,47 +184,69 @@
           {/if}
         </li>
       {:else}
-        <li class="px-3 py-1 text-xs text-ink-3">{t("sidebar.noLibrary")}</li>
+        <li class="px-2 py-1 text-xs text-ink-3">{t("sidebar.noLibrary")}</li>
       {/each}
     </ul>
 
-    <h2 class="label px-3 pt-4 pb-1">{t("sidebar.views")}</h2>
-    <ul>
+    <h2 class="label px-3.5 pt-4 pb-1">{t("sidebar.views")}</h2>
+    <ul class="flex flex-col gap-0.5 px-2">
       {#each VIEWS as v (v.key)}
         {@const view = simpleView(v.key)}
+        {@const isAct = active(view)}
         <li>
           <button
-            class="flex h-7 w-full items-center gap-2 px-3 text-left text-sm hover:bg-raised"
-            class:bg-raised={active(view)}
-            class:text-ink={active(view)}
-            class:text-ink-2={!active(view)}
+            class="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors {isAct
+              ? 'bg-accent-soft font-medium text-accent'
+              : 'text-ink-2 hover:bg-raised hover:text-ink'}"
             onclick={() => catalog.open(view)}
           >
-            <v.icon size={14} strokeWidth={1.5} />
-            <span class="flex-1">{v.name}</span>
-            <span class="data text-2xs text-ink-3">{count(counts.get(v.key) ?? 0)}</span>
+            <v.icon size={15} strokeWidth={1.75} />
+            <span class="flex-1 truncate">{v.name}</span>
+            {#if v.showCount}
+              <span class="data text-2xs text-ink-3">{count(counts.get(v.key) ?? 0)}</span>
+            {/if}
           </button>
         </li>
       {/each}
     </ul>
 
-    <div class="flex items-center justify-between pt-4 pr-2 pb-1 pl-3">
+    <h2 class="label px-3.5 pt-4 pb-1">{t("sidebar.utilities")}</h2>
+    <ul class="flex flex-col gap-0.5 px-2">
+      {#each UTILITIES as u (u.key)}
+        {@const view = simpleView(u.key)}
+        {@const isAct = active(view)}
+        <li>
+          <button
+            class="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors {isAct
+              ? 'bg-accent-soft font-medium text-accent'
+              : 'text-ink-2 hover:bg-raised hover:text-ink'}"
+            onclick={() => catalog.open(view)}
+          >
+            <u.icon size={15} strokeWidth={1.75} />
+            <span class="flex-1 truncate">{u.name}</span>
+            <span class="data text-2xs text-ink-3">{count(counts.get(u.key) ?? 0)}</span>
+          </button>
+        </li>
+      {/each}
+    </ul>
+
+    <div class="flex items-center justify-between pt-4 pr-2.5 pb-1 pl-3.5">
       <h2 class="label">{t("sidebar.albums")}</h2>
       <button
-        class="p-1 text-ink-3 hover:text-ink"
+        class="rounded-md p-1 text-ink-3 hover:bg-raised hover:text-ink"
         onclick={() => (naming = true)}
         title={t("sidebar.newAlbum")}
         aria-label={t("sidebar.newAlbum")}
       >
-        <Plus size={14} strokeWidth={1.5} />
+        <Plus size={14} strokeWidth={1.75} />
       </button>
     </div>
-    <ul>
+    <ul class="flex flex-col gap-0.5 px-2">
       {#if naming}
-        <li class="px-3 py-1">
+        <li class="px-1 py-1">
           <!-- svelte-ignore a11y_autofocus -->
           <input
-            class="input h-6 w-full text-sm"
+            class="input h-7 w-full text-sm"
             bind:value={newName}
             onkeydown={onNameKey}
             onblur={() => void createAlbum()}
@@ -225,44 +258,44 @@
       {/if}
       {#each catalog.sidebar?.albums ?? [] as a (a.id)}
         {@const view = manualView(a.id)}
+        {@const isAct = active(view)}
         <li>
           <button
-            class="flex h-7 w-full items-center gap-2 px-3 text-left text-sm hover:bg-raised"
-            class:bg-raised={active(view)}
-            class:text-ink={active(view)}
-            class:text-ink-2={!active(view)}
+            class="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors {isAct
+              ? 'bg-accent-soft font-medium text-accent'
+              : 'text-ink-2 hover:bg-raised hover:text-ink'}"
             onclick={() => catalog.open(view)}
           >
-            <SquareLibrary size={14} strokeWidth={1.5} />
+            <SquareLibrary size={15} strokeWidth={1.75} />
             <span class="flex-1 truncate">{a.name}</span>
             <span class="data text-2xs text-ink-3">{count(a.mediaCount)}</span>
           </button>
         </li>
       {:else}
         {#if !naming}
-          <li class="px-3 py-1 text-xs text-ink-3">{t("sidebar.noAlbum")}</li>
+          <li class="px-2 py-1 text-xs text-ink-3">{t("sidebar.noAlbum")}</li>
         {/if}
       {/each}
     </ul>
 
-    <h2 class="label px-3 pt-4 pb-1">{t("sidebar.smartAlbums")}</h2>
-    <ul>
+    <h2 class="label px-3.5 pt-4 pb-1">{t("sidebar.smartAlbums")}</h2>
+    <ul class="flex flex-col gap-0.5 px-2">
       {#each catalog.sidebar?.smartAlbums ?? [] as a (a.id)}
         {@const view = albumView(a.id)}
+        {@const isAct = active(view)}
         <li>
           <button
-            class="flex h-7 w-full items-center gap-2 px-3 text-left text-sm hover:bg-raised"
-            class:bg-raised={active(view)}
-            class:text-ink={active(view)}
-            class:text-ink-2={!active(view)}
+            class="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors {isAct
+              ? 'bg-accent-soft font-medium text-accent'
+              : 'text-ink-2 hover:bg-raised hover:text-ink'}"
             onclick={() => catalog.open(view)}
           >
-            <WandSparkles size={14} strokeWidth={1.5} />
+            <WandSparkles size={15} strokeWidth={1.75} />
             <span class="truncate">{a.name}</span>
           </button>
         </li>
       {:else}
-        <li class="px-3 py-1 text-xs text-ink-3">{t("sidebar.noSmartAlbum")}</li>
+        <li class="px-2 py-1 text-xs text-ink-3">{t("sidebar.noSmartAlbum")}</li>
       {/each}
     </ul>
   </div>
@@ -273,9 +306,9 @@
         <div class="flex justify-between">
           <span>{t("sidebar.importing")}</span><span>{progress ?? t("sidebar.scanning")}</span>
         </div>
-        <div class="mt-1 h-px w-full bg-line">
+        <div class="mt-1 h-1 w-full overflow-hidden rounded-full bg-line">
           <div
-            class="h-px bg-amber"
+            class="h-full rounded-full bg-accent transition-all"
             style:width="{importing.totalFiles > 0 ? (100 * importing.doneFiles) / importing.totalFiles : 0}%"
           ></div>
         </div>
@@ -286,47 +319,73 @@
     {/if}
     <div class="flex gap-2">
       <button class="btn flex-1 justify-center" onclick={onAddFolder} title={t("sidebar.addRoot")}>
-        <FolderPlus size={14} strokeWidth={1.5} />{t("sidebar.folder")}
+        <FolderPlus size={14} strokeWidth={1.75} />{t("sidebar.folder")}
       </button>
       <button class="btn btn-primary flex-1 justify-center" onclick={onImport} title={t("sidebar.importTitle")}>{t("sidebar.import")}</button>
     </div>
-    <button
-      class="btn w-full justify-center"
-      onclick={onImportIphone}
-      disabled={searchingIphone}
-      title={t("sidebar.iphoneTitle")}
-    >
-      <Smartphone size={14} strokeWidth={1.5} />{searchingIphone ? t("sidebar.iphoneSearching") : t("cmd.iphone")}
-    </button>
+
+    {#if phones.length > 0}
+      {#each phones as p (p.id)}
+        <button
+          class="btn w-full justify-center border-accent/40 bg-accent-soft text-accent"
+          onclick={() => onImportPhone(p)}
+          title={t("sidebar.phoneConnected", { name: p.name })}
+        >
+          <Smartphone size={14} strokeWidth={1.75} />
+          <span class="truncate">{t("sidebar.phoneImport", { name: p.name })}</span>
+        </button>
+      {/each}
+    {:else}
+      <button
+        class="btn w-full justify-center"
+        onclick={() => onImportPhone()}
+        disabled={searchingPhone}
+        title={t("sidebar.phoneTitle")}
+      >
+        <Smartphone size={14} strokeWidth={1.75} />{searchingPhone ? t("sidebar.phoneSearching") : t("cmd.phone")}
+      </button>
+    {/if}
   </div>
 
-  <div class="flex h-8 shrink-0 items-stretch border-t border-line text-xs" aria-label={t("sidebar.quick")}>
+  <div class="flex h-9 shrink-0 items-stretch border-t border-line text-xs" aria-label={t("sidebar.quick")}>
     <button
-      class="flex flex-1 items-center gap-2 px-3 text-ink-2 hover:bg-raised hover:text-ink"
+      class="flex flex-1 items-center gap-1.5 px-2.5 text-ink-2 transition-colors hover:bg-raised hover:text-ink"
       onclick={() => (catalog.overlay = "wifi")}
       title={t("cmd.wifi")}
     >
-      <Wifi size={14} strokeWidth={1.5} />
-      <span>{t("settings.phone")}</span>
-      <span class="data text-2xs {lan && lan.activeUploads > 0 ? 'text-amber' : 'text-ink-3'}">
+      <Wifi size={14} strokeWidth={1.75} />
+      <span class="truncate">{t("settings.phone")}</span>
+      <span class="data text-2xs {lan && lan.activeUploads > 0 ? 'text-accent' : 'text-ink-3'}">
         {lan ? (lan.activeUploads > 0 ? `↓${lan.activeUploads}` : lan.pairedDevices) : ""}
       </span>
     </button>
     <button
-      class="flex items-center border-l border-line px-3 text-ink-2 hover:bg-raised hover:text-ink"
+      class="flex items-center border-l border-line px-2.5 text-ink-2 transition-colors hover:bg-raised hover:text-ink"
+      onclick={() => catalog.toggleTheme()}
+      title={t("sidebar.themeToggle")}
+      aria-label={t("sidebar.themeToggle")}
+    >
+      {#if catalog.theme === "dark"}
+        <Sun size={14} strokeWidth={1.75} />
+      {:else}
+        <Moon size={14} strokeWidth={1.75} />
+      {/if}
+    </button>
+    <button
+      class="flex items-center border-l border-line px-2.5 text-ink-2 transition-colors hover:bg-raised hover:text-ink"
       onclick={() => catalog.openSettings("libraries")}
       title={t("settings.title")}
       aria-label={t("settings.title")}
     >
-      <SlidersHorizontal size={14} strokeWidth={1.5} />
+      <SlidersHorizontal size={14} strokeWidth={1.75} />
     </button>
     <button
-      class="data flex items-center gap-1 border-l border-line px-3 text-2xs whitespace-nowrap text-ink-3 hover:bg-raised hover:text-ink"
+      class="data flex items-center gap-1 border-l border-line px-2.5 text-2xs whitespace-nowrap text-ink-3 transition-colors hover:bg-raised hover:text-ink"
       onclick={() => (catalog.overlay = "palette")}
       title={t("sidebar.palette")}
       aria-label={t("sidebar.palette")}
     >
-      <CommandIcon size={12} strokeWidth={1.5} />{mac ? "⌘K" : "Ctrl+K"}
+      <CommandIcon size={12} strokeWidth={1.75} />{mac ? "⌘K" : "Ctrl+K"}
     </button>
   </div>
 </nav>

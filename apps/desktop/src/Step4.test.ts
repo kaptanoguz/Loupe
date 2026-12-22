@@ -8,6 +8,7 @@ import {
   RateMeter,
   assetId,
   deviceNameFromUA,
+  filterMediaFiles,
   formatBytes,
   formatClock,
   formatRate,
@@ -23,6 +24,11 @@ import { MockBackend } from "./lib/api/mock";
 import { LayoutEngine } from "./lib/layout/engine";
 
 beforeAll(() => {
+  Element.prototype.animate ??= function (this: Element) {
+    const a = { onfinish: null as (() => void) | null, cancel: () => {}, finished: Promise.resolve(), currentTime: 0 };
+    queueMicrotask(() => a.onfinish?.());
+    return a as unknown as Animation;
+  };
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1200 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   vi.stubGlobal(
@@ -133,6 +139,19 @@ describe("telefon sayfası: yardımcılar", () => {
     const a = { name: "a.jpg" };
     const b = { name: "b.jpg" };
     expect(splitByPrecheck([a, b], ["web:b.jpg"])).toEqual({ send: [a], skip: [b] });
+  });
+
+  it("Android DCIM klasör seçiminde gizli dosyaları ve RAW dosyalarını eler", () => {
+    const files = [
+      { name: "PXL_001.jpg", size: 1200, webkitRelativePath: "DCIM/Camera/PXL_001.jpg" },
+      { name: "VID_002.mp4", size: 9500, webkitRelativePath: "DCIM/Camera/VID_002.mp4" },
+      { name: ".trashed-172-PXL.jpg", size: 1200, webkitRelativePath: "DCIM/Camera/.trashed-172-PXL.jpg" },
+      { name: "thumb.jpg", size: 400, webkitRelativePath: "DCIM/.thumbnails/thumb.jpg" },
+      { name: "RAW_003.CR2", size: 25000, webkitRelativePath: "DCIM/Camera/RAW_003.CR2" },
+      { name: "RAW_004.dng", size: 25000, webkitRelativePath: "DCIM/Camera/RAW_004.dng" },
+      { name: ".nomedia", size: 0, webkitRelativePath: "DCIM/.nomedia" },
+    ];
+    expect(filterMediaFiles(files).map((f: { name: string }) => f.name)).toEqual(["PXL_001.jpg", "VID_002.mp4"]);
   });
 });
 

@@ -154,7 +154,7 @@ pub trait ThumbnailBackend: Send + Sync + fmt::Debug {
 
 // ─────────────────────────────── ImageBackend ───────────────────────────────
 
-/// Saf Rust arka uç: JPEG, PNG, WebP ve TIFF tabanlı RAW (gömülü önizleme).
+/// Saf Rust arka uç: JPEG, PNG ve WebP.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ImageBackend;
 
@@ -164,11 +164,6 @@ impl ImageBackend {
         let decode_err =
             |e: image::ImageError| MediaError::Decode { path: source.to_path_buf(), reason: e.to_string() };
         match kind.file_type {
-            MediaFileType::Raw | MediaFileType::Dng => {
-                let jpeg = crate::raw::extract_preview(source)?;
-                let img = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg).map_err(decode_err)?;
-                Ok((img, None, SourceKind::EmbeddedPreview))
-            }
             MediaFileType::Jpeg | MediaFileType::Png | MediaFileType::Webp => {
                 let reader = ImageReader::open(source)
                     .map_err(MediaError::io("görüntü açma", source))?

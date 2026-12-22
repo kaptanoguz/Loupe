@@ -1,15 +1,14 @@
 /**
- * Klavye haritası (RFC-001B §4.6). Saf: tuş olayı → eylem. Durum değişikliği
+ * Klavye haritası. Saf: tuş olayı → eylem. Durum değişikliği
  * `Catalog.dispatch`'tedir; böylece kısayollar DOM'suz test edilir.
  */
-import type { ColorLabel, CullRequest, TileItem } from "../api/types";
+import type { MediaPatchRequest, TileItem } from "../api/types";
 import type { Direction } from "../layout/virtual";
 
 export type Action =
   | { type: "move"; dir: Direction }
-  | { type: "rate"; value: 0 | 1 | 2 | 3 | 4 | 5 }
-  | { type: "label"; label: ColorLabel }
   | { type: "favorite" }
+  | { type: "archive" }
   | { type: "inspector" }
   | { type: "loupe" }
   | { type: "loupeZoom" }
@@ -19,9 +18,6 @@ export type Action =
   | { type: "selectAll" }
   | { type: "trash" }
   | { type: "slideshow" };
-
-/** 6–9: kırmızı, sarı, yeşil, mavi (Lightroom sırası). */
-export const DIGIT_LABELS: Record<string, ColorLabel> = { "6": "red", "7": "yellow", "8": "green", "9": "blue" };
 
 export interface KeyLike {
   key: string;
@@ -54,9 +50,6 @@ export function keyToAction(e: KeyLike, ctx: KeyContext): Action | null {
     if (ctx.loupeOpen && (dir === "up" || dir === "down")) return null;
     return { type: "move", dir };
   }
-  if (/^[0-5]$/.test(e.key)) return { type: "rate", value: Number(e.key) as 0 | 1 | 2 | 3 | 4 | 5 };
-  const label = DIGIT_LABELS[e.key];
-  if (label) return { type: "label", label };
   switch (e.key) {
     case " ":
       return { type: "loupe" };
@@ -69,6 +62,9 @@ export function keyToAction(e: KeyLike, ctx: KeyContext): Action | null {
     case "f":
     case "F":
       return { type: "favorite" };
+    case "a":
+    case "A":
+      return { type: "archive" };
     case "s":
     case "S":
       return { type: "slideshow" };
@@ -83,15 +79,13 @@ export function keyToAction(e: KeyLike, ctx: KeyContext): Action | null {
   }
 }
 
-/** Kürasyon eylemini seçili öğe için çekirdek isteğine çevirir (etiket ve favori aç/kapa). */
-export function cullRequestFor(action: Action, item: TileItem): CullRequest | null {
+/** Kişisel düzenleme kısayolunu seçili öğe için çekirdek isteğine çevirir (favori ve arşiv aç/kapa). */
+export function patchRequestFor(action: Action, item: TileItem): MediaPatchRequest | null {
   switch (action.type) {
-    case "rate":
-      return { ids: [item.id], rating: action.value };
-    case "label":
-      return { ids: [item.id], label: item.label === action.label ? "none" : action.label };
     case "favorite":
       return { ids: [item.id], favorite: !item.favorite };
+    case "archive":
+      return { ids: [item.id], archived: !item.archived };
     default:
       return null;
   }
