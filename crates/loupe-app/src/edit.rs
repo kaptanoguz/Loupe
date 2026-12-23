@@ -23,7 +23,7 @@ use loupe_db::Pool;
 use loupe_jobs::{JobKind, JobQueue, NewJob, Priority};
 use loupe_media::edit::{AutoTone, Recipe};
 use loupe_media::protocol::CACHE_IMMUTABLE;
-use loupe_media::{Sidecar, ThumbCache, ThumbSize};
+use loupe_media::{ThumbCache, ThumbSize};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
@@ -43,8 +43,6 @@ pub struct EditStateDto {
     pub recipe: Recipe,
     /// Düzenlenmiş en/boy oranı (ızgara düzeni için).
     pub aspect: f32,
-    /// `.loupe.json`: `written` | `skipped` (disk çevrimdışı) | `failed`
-    pub sidecar: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -160,12 +158,12 @@ impl Editor {
         Self { pool, libraries, queue, thumbs, dir }
     }
 
-    fn state(&self, id: MediaId, sidecar: &'static str) -> AppResult<EditStateDto> {
+    fn state(&self, id: MediaId) -> AppResult<EditStateDto> {
         self.pool
             .read(|c| {
                 let (recipe, revision) = load(c, id).map_err(to_db)?;
                 let aspect = recipe.aspect(base_aspect(c, id).map_err(to_db)?);
-                Ok(EditStateDto { id: id.0, revision, recipe, aspect, sidecar })
+                Ok(EditStateDto { id: id.0, revision, recipe, aspect })
             })
             .map_err(AppError::from)
     }
@@ -173,7 +171,7 @@ impl Editor {
     pub fn get(&self, id: i64) -> AppResult<EditStateDto> {
         let id = MediaId(id);
         self.source(id)?;
-        self.state(id, "skipped")
+        self.state(id)
     }
 
     /// Tarifi kaydeder. Düzenlenmemiş tarif (her şey sıfır) orijinale dönmektir.
@@ -217,14 +215,7 @@ impl Editor {
         if let Some(hash) = hash.and_then(|h| <[u8; 32]>::try_from(h).ok()) {
             self.purge(&Blake3Hash(hash));
         }
-        let sidecar = match &src.path {
-            None => "skipped",
-            Some(p) => match Sidecar::for_media(p).write_edits(recipe.to_sidecar()) {
-                Ok(()) => "written",
-                Err(_) => "failed",
-            },
-        };
-        self.state(id, sidecar)
+        self.state(id)
     }
 
     pub fn revert(&self, id: i64) -> AppResult<EditStateDto> {

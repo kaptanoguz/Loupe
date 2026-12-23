@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Loupe Photos",
   "mainBinaryName": "loupe-photos",
-  "version": "0.3.6",
+  "version": "0.4.0",
   "identifier": "app.loupe.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -19,7 +19,7 @@
         "height": 900,
         "minWidth": 960,
         "minHeight": 600,
-        "backgroundColor": "#0a0a0a",
+        "backgroundColor": "#0b0d11",
         "dragDropEnabled": false,
         "center": true,
         "resizable": true,
@@ -31,7 +31,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' thumb: http://thumb.localhost https://tile.openstreetmap.org data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; worker-src 'self' blob:; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; img-src 'self' thumb: http://thumb.localhost https://tile.openstreetmap.org data:; media-src 'self' thumb: http://thumb.localhost; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; worker-src 'self' blob:; connect-src ipc: http://ipc.localhost"
     }
   },
   "bundle": {

@@ -6,9 +6,7 @@ import { MockBackend } from "./lib/api/mock";
 import { useLang } from "./lib/i18n";
 import { LayoutEngine } from "./lib/layout/engine";
 
-// jsdom düzen hesaplamaz: ızgara kabına gerçekçi bir boyut verilir.
 beforeAll(() => {
-  // jsdom'da Web Animations yok; Svelte geçişleri (slayt gösterisi) anında biter.
   Element.prototype.animate ??= function (this: Element) {
     const a = { onfinish: null as (() => void) | null, cancel: () => {}, finished: Promise.resolve(), currentTime: 0 };
     queueMicrotask(() => a.onfinish?.());
@@ -32,7 +30,10 @@ beforeAll(() => {
   );
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  localStorage.removeItem("loupe.theme");
+});
 
 function setup(n = 400) {
   const backend = new MockBackend(n);
@@ -42,7 +43,7 @@ function setup(n = 400) {
 }
 
 describe("App", () => {
-  it("İngilizce arayüz: kenar çubuğu, durum çubuğu ve Ayarlar'daki dil seçimi", async () => {
+  it("İngilizce arayüz ve Açık/Koyu tema seçimi", async () => {
     useLang("en");
     try {
       setup(40);
@@ -52,26 +53,24 @@ describe("App", () => {
       await fireEvent.click(screen.getByRole("button", { name: "Settings" }));
       const langs = screen.getByRole("radiogroup", { name: "Language" });
       expect(within(langs).getByRole("radio", { name: "English" }).getAttribute("aria-checked")).toBe("true");
-      expect(within(langs).getByRole("radio", { name: "Türkçe" }).getAttribute("aria-checked")).toBe("false");
+      const themes = screen.getByRole("radiogroup", { name: "Theme" });
+      await fireEvent.click(within(themes).getByRole("radio", { name: "Light" }));
+      expect(document.documentElement.dataset.theme).toBe("light");
     } finally {
       useLang("tr");
+      document.documentElement.dataset.theme = "dark";
     }
   });
 
-  it("doğrudan zaman çizelgesiyle açılır: kenar çubuğu, ızgara, denetçi, durum çubuğu", async () => {
+  it("doğrudan zaman çizelgesi ve Yıllar Önce Bugün anılarıyla açılır", async () => {
     const { container } = setup();
     await waitFor(() => expect(container.querySelectorAll(".tile[data-idx]:not([style*='display: none'])").length).toBeGreaterThan(10));
     expect(screen.getByRole("navigation", { name: "Kenar çubuğu" })).toBeTruthy();
-    expect(screen.getAllByText("Tüm Fotoğraflar").length).toBe(2);
     expect(screen.getByRole("heading", { name: "Tüm Fotoğraflar" })).toBeTruthy();
-    expect(screen.getByText("Fotoğraflar")).toBeTruthy();
-    expect(screen.getByRole("complementary", { name: "Denetçi" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Yıllar Önce Bugün" })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "Bilgi paneli" })).toBeTruthy();
     expect(screen.getByRole("contentinfo", { name: "Durum" }).textContent).toContain("400 fotoğraf");
-    // Karşılama ekranı yok (metin parçalı: slop-guard kaynakta da arar).
     expect(container.textContent?.toLowerCase()).not.toContain(["hoş", "geldiniz"].join(" "));
-    // Daire yok: ikonlar dahil.
-    expect(container.querySelectorAll("circle").length).toBe(0);
-    // Yalnızca görünür alan + taşma payı DOM'da.
     expect(container.querySelectorAll(".tile").length).toBeLessThan(400);
   });
 
@@ -81,12 +80,13 @@ describe("App", () => {
     await waitFor(() => expect(container.querySelectorAll(".tile[data-idx]").length).toBeGreaterThan(10));
     await fireEvent.click(screen.getByRole("button", { name: "Çekim tarihi" }));
     const menu = screen.getByRole("dialog", { name: "Görünüm seçenekleri" });
+    expect(within(menu).queryByRole("button", { name: "Puan" })).toBeNull();
     await fireEvent.click(within(menu).getByRole("button", { name: "Yıl" }));
     await waitFor(() => expect(slice).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "taken", grouping: "year" })));
-    await fireEvent.click(within(menu).getByRole("button", { name: "Puan" }));
-    await waitFor(() => expect(slice).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "rating", dir: "desc" })));
+    await fireEvent.click(within(menu).getByRole("button", { name: "Dosya boyutu" }));
+    await waitFor(() => expect(slice).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "size", dir: "desc" })));
     expect(within(menu).getByRole("button", { name: "Gün" }).closest("fieldset")?.disabled).toBe(true);
-    expect(JSON.parse(localStorage.getItem("loupe.arrange") ?? "{}")).toMatchObject({ sort: "rating", grouping: "year" });
+    expect(JSON.parse(localStorage.getItem("loupe.arrange") ?? "{}")).toMatchObject({ sort: "size", grouping: "year" });
     await fireEvent.click(within(menu).getByRole("button", { name: "Büyük" }));
     expect(within(menu).getByRole("button", { name: "Büyük" }).getAttribute("aria-pressed")).toBe("true");
     localStorage.removeItem("loupe.arrange");
@@ -100,26 +100,70 @@ describe("App", () => {
     expect(ids[0]).toBe(1);
   });
 
-  it("klavye: I denetçiyi gizler, Space Loupe'u açar, Esc kapatır, 3 puan verir", async () => {
-    const { container } = setup();
+  it("klavye: I bilgi panelini gizler, Space Loupe'u açar, Esc kapatır, A arşivler", async () => {
+    const { container } = setup(40);
     await waitFor(() => expect(container.querySelector(".tile.selected")).toBeTruthy());
     await fireEvent.keyDown(window, { key: "i" });
-    expect(screen.queryByRole("complementary", { name: "Denetçi" })).toBeNull();
+    expect(screen.queryByRole("complementary", { name: "Bilgi paneli" })).toBeNull();
     await fireEvent.keyDown(window, { key: " " });
     expect(screen.getByRole("dialog", { name: "Loupe" })).toBeTruthy();
     await fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Loupe" })).toBeNull();
-    await fireEvent.keyDown(window, { key: "3" });
-    await waitFor(() => expect(container.querySelector(".tile.selected [aria-label='3 yıldız']")).toBeTruthy());
+    await fireEvent.keyDown(window, { key: "a" });
+    await waitFor(() => expect(screen.getByRole("contentinfo", { name: "Durum" }).textContent).toContain("arşivlendi"));
   });
 
-  it("çift tıklama Loupe'u açar", async () => {
-    const { container } = setup();
+  it("karo seçim kutusu yüzen çoklu seçim çubuğunu açar ve Çöp Kutusu geri yüklemeyi destekler", async () => {
+    const { container } = setup(40);
+    await waitFor(() => expect(container.querySelector(".tile[data-idx='1']")).toBeTruthy());
+    const check = container.querySelector(".tile[data-idx='1'] button[aria-label='Fotoğrafı seç']") as HTMLElement;
+    await fireEvent.click(check);
+    const bar = await screen.findByRole("toolbar", { name: "Çoklu seçim işlemleri" });
+    expect(bar.textContent).toContain("1 seçili");
+    await fireEvent.click(within(bar).getByRole("button", { name: /Çöpe Taşı/ }));
+    await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Çoklu seçim işlemleri" })).toBeNull());
+
+    const nav = screen.getByRole("navigation", { name: "Kenar çubuğu" });
+    await fireEvent.click(within(nav).getByRole("button", { name: /^Çöp Kutusu/ }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Çöp Kutusu" })).toBeTruthy());
+    await fireEvent.click(screen.getByRole("button", { name: /Seçilenleri Geri Yükle/ }));
+    await waitFor(() => expect(screen.getByText("Bu görünüm boş")).toBeTruthy());
+  });
+
+  it("Keşfet, Yerler haritası ve Benzer Fotoğraflar görünümleri çalışır", async () => {
+    const { container } = setup(60);
+    await waitFor(() => expect(container.querySelector(".tile.selected")).toBeTruthy());
+    const nav = screen.getByRole("navigation", { name: "Kenar çubuğu" });
+
+    await fireEvent.click(within(nav).getByRole("button", { name: /^Keşfet/ }));
+    const explore = await screen.findByRole("region", { name: "Keşfet" });
+    expect(within(explore).getByText("Yıllar Önce Bugün")).toBeTruthy();
+
+    await fireEvent.click(within(nav).getByRole("button", { name: /^Yerler/ }));
+    expect(await screen.findByRole("application", { name: "Yerler haritası" })).toBeTruthy();
+
+    await fireEvent.click(within(nav).getByRole("button", { name: /^Benzer Fotoğraflar/ }));
+    const dups = await screen.findByRole("region", { name: "Benzer Fotoğraflar" });
+    await waitFor(() => expect(within(dups).getAllByText("Önerilen").length).toBe(2));
+    const cleanBtns = within(dups).getAllByRole("button", { name: /^En İyisini Tut/ });
+    await fireEvent.click(cleanBtns[0] as HTMLElement);
+    await waitFor(() => expect(within(dups).getAllByText("Önerilen").length).toBe(1));
+  });
+
+  it("çift tıklama Loupe'u açar; videolarda uygulama içi video oynatıcı görünür", async () => {
+    const { container } = setup(40);
     await waitFor(() => expect(container.querySelector(".tile[data-idx='2']")).toBeTruthy());
     const tile = container.querySelector(".tile[data-idx='2']") as HTMLElement;
     await fireEvent.dblClick(tile);
     expect(screen.getByRole("dialog", { name: "Loupe" })).toBeTruthy();
-    expect(container.querySelector(".tile.selected")?.getAttribute("data-idx")).toBe("2");
+    await fireEvent.keyDown(window, { key: "Escape" });
+
+    await fireEvent.click(screen.getByRole("button", { name: /^Videolar/ }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Videolar" })).toBeTruthy());
+    await waitFor(() => expect(container.querySelector(".tile[data-idx='0']")).toBeTruthy());
+    await fireEvent.dblClick(container.querySelector(".tile[data-idx='0']") as HTMLElement);
+    const loupe = screen.getByRole("dialog", { name: "Loupe" });
+    expect(loupe.querySelector("video[aria-label='Uygulama içi video oynatıcı']")).toBeTruthy();
   });
 
   it("sağ tık menüsü: favoriye ekler, bulunduğu klasörü açar; çoklu seçimde hepsine uygular", async () => {
@@ -139,7 +183,6 @@ describe("App", () => {
     await fireEvent.click(within(menu).getByRole("menuitem", { name: before ? /Favorilerden çıkar/ : /Favorilere ekle/ }));
     await waitFor(() => expect(backend.items[4]?.favorite).toBe(!before));
 
-    // Ctrl ile iki karo işaretlenir; sağ tık seçimi korur, favori ikisine de uygulanır.
     await fireEvent.click(tile(1));
     await fireEvent.click(tile(2), { ctrlKey: true });
     await fireEvent.contextMenu(tile(2), { clientX: 100, clientY: 100 });
@@ -148,7 +191,6 @@ describe("App", () => {
     const on = !(backend.items[1]?.favorite && backend.items[2]?.favorite);
     await fireEvent.click(within(menu).getByRole("menuitem", { name: on ? /Favorilere ekle/ : /Favorilerden çıkar/ }));
     await waitFor(() => expect([backend.items[1]?.favorite, backend.items[2]?.favorite]).toEqual([on, on]));
-    // Esc menüyü kapatır.
     await fireEvent.contextMenu(tile(2), { clientX: 100, clientY: 100 });
     await fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
@@ -180,11 +222,9 @@ describe("App", () => {
       expect(full).toHaveBeenLastCalledWith(true);
       expect(show.textContent).toContain("1 / 400");
       await vi.advanceTimersByTimeAsync(5_100);
-      // Denetimler fare durunca gizlenir, kıpırdayınca görünür.
       expect(within(show).queryByRole("button", { name: "Duraklat" })).toBeNull();
       await fireEvent.mouseMove(show);
       expect(show.textContent).toContain("2 / 400");
-      // Boşluk duraklatır: süre dolsa da ilerlemez.
       await fireEvent.keyDown(window, { key: " " });
       await vi.advanceTimersByTimeAsync(20_000);
       expect(show.textContent).toContain("2 / 400");
@@ -201,16 +241,6 @@ describe("App", () => {
       vi.useRealTimers();
       localStorage.removeItem("loupe.slideshow");
     }
-  });
-
-  it("Videolar bölümü yalnızca videoları süreleriyle gösterir", async () => {
-    const { backend, container } = setup();
-    const videos = backend.items.filter((i) => i.video).length;
-    await waitFor(() => expect(screen.getByRole("button", { name: /Videolar/ })).toBeTruthy());
-    await fireEvent.click(screen.getByRole("button", { name: /Videolar/ }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Videolar" })).toBeTruthy());
-    await waitFor(() => expect(screen.getByRole("contentinfo", { name: "Durum" }).textContent).toContain(`${videos}`));
-    await waitFor(() => expect(container.querySelector(".tile[data-idx='0']")?.textContent).toMatch(/\d+:\d\d/));
   });
 
   it("albüm: sağ tıkla yeni albüm oluşturur, ekler, albümden çıkarır, siler", async () => {
@@ -230,16 +260,15 @@ describe("App", () => {
     const aile = side.albums.find((a) => a.name === "Aile");
     expect(aile?.mediaCount).toBe(2);
 
-    // Kenar çubuğundan albüm açılır; sağ tık "Albümden çıkar" sunar.
-    await waitFor(() => expect(screen.getByRole("button", { name: /^Aile/ })).toBeTruthy());
-    await fireEvent.click(screen.getByRole("button", { name: /^Aile/ }));
+    const nav = screen.getByRole("navigation", { name: "Kenar çubuğu" });
+    await waitFor(() => expect(within(nav).getByRole("button", { name: /^Aile/ })).toBeTruthy());
+    await fireEvent.click(within(nav).getByRole("button", { name: /^Aile/ }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "Aile" })).toBeTruthy());
     await waitFor(() => expect(container.querySelectorAll(".tile[data-idx]:not([style*='display: none'])").length).toBe(2));
     await fireEvent.contextMenu(tile(0), { clientX: 50, clientY: 50 });
     await fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Albümden çıkar" }));
     await waitFor(async () => expect((await backend.sidebar()).albums[0]?.mediaCount).toBe(1));
 
-    // Yeniden adlandır ve sil (onaylı); fotoğraflar katalogda kalır.
     await fireEvent.click(screen.getByRole("button", { name: "Yeniden adlandır" }));
     const field = screen.getByRole("textbox", { name: "Albüm adı" });
     await fireEvent.input(field, { target: { value: "Ailem" } });

@@ -11,6 +11,49 @@ export const PRECHECK_BATCH = 500;
 export const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 15000, 30000, 30000, 30000];
 export const SESSION_STORAGE_KEY = "loupe.session";
 
+/** Desteklenen tüketici fotoğraf ve video uzantıları (RAW hariç). */
+export const SUPPORTED_EXTENSIONS = new Set([
+  "jpg",
+  "jpeg",
+  "jpe",
+  "heic",
+  "heif",
+  "hif",
+  "avif",
+  "png",
+  "tif",
+  "tiff",
+  "webp",
+  "jxl",
+  "mp4",
+  "m4v",
+  "mov",
+  "mkv",
+  "webm",
+  "avi",
+  "mts",
+  "m2ts",
+  "3gp",
+]);
+
+/**
+ * Klasör seçiminde (Android DCIM/Pictures) gizli `.trashed-*`, `.thumbnails`,
+ * `.nomedia` ve desteklenmeyen dosyaları eler.
+ */
+export function filterMediaFiles(files) {
+  const out = [];
+  for (const f of files) {
+    if (!f || !f.name || f.size === 0) continue;
+    const rel = String(f.webkitRelativePath || f.name);
+    const segments = rel.split("/");
+    if (segments.some((seg) => seg.startsWith("."))) continue;
+    const dot = f.name.lastIndexOf(".");
+    const ext = dot >= 0 ? f.name.slice(dot + 1).toLowerCase() : "";
+    if (SUPPORTED_EXTENSIONS.has(ext)) out.push(f);
+  }
+  return out;
+}
+
 /**
  * QR adresinin parça kısmı: `#t=<belirteç>`. Belirteç sunucuya yalnızca
  * gövdede gider; parça istek satırına ve günlüklere hiç girmez.
@@ -22,12 +65,12 @@ export function parseFragment(hash) {
 }
 
 /**
- * Tarayıcıdaki varlık kimliği. Telefon galerisinde dosya adı varlığı tanımlar;
- * aynı adla farklı içerik "telefonda düzenlenmiş" demektir (sunucu çakışma
- * kararını BLAKE3 ile verir).
+ * Tarayıcıdaki varlık kimliği. Klasör seçiminde alt klasör yolu varsa onu,
+ * galeri seçiminde dosya adını kullanır.
  */
 export function assetId(file) {
-  return `web:${file.name}`;
+  const rel = file.webkitRelativePath;
+  return `web:${rel && rel.length > 0 ? rel : file.name}`;
 }
 
 /** `Upload-Metadata`: `anahtar base64(UTF-8 değer)` çiftleri, virgülle. */

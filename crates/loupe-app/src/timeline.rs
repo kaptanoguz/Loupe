@@ -3,9 +3,7 @@
 //! Arayüz justified düzeni için her öğenin en-boy oranını ve bölüm (gün, ay,
 //! etkinlik, kişi, yer) sınırlarını ister. Bölümler her dilimde görünümün
 //! tamamı için döner (yalnızca anahtar sütunu okunur, 100k satırda birkaç
-//! on ms); öğeler `offset..offset+limit` aralığıdır. Kütüphane ne kadar büyük
-//! olursa olsun aynı sorgu ve aynı sıralama kullanılır, böylece dilimler üst
-//! üste binmez.
+//! on ms); öğeler `offset..offset+limit` aralığıdır.
 
 use loupe_db::Pool;
 use rusqlite::types::Value;
@@ -24,12 +22,16 @@ pub enum View {
     Favorites,
     /// Yalnızca videolar.
     Videos,
+    /// Ana akıştan gizlenen (arşivlenen) fotoğraflar.
+    Archived,
+    /// Uygulama içi Çöp Kutusu (`soft_deleted_at IS NOT NULL`).
+    Trash,
     Library {
         id: i64,
     },
     /// Etkinlik başlıklarıyla.
     Events,
-    /// Adlandırılmış kişilerle (bir fotoğraf birden çok kişide görünebilir).
+    /// Adlandırılmış kişilerle.
     People,
     /// Çevrimdışı çözülmüş yerlere göre.
     Places,
@@ -56,6 +58,10 @@ pub enum View {
     Event {
         id: i64,
     },
+    /// Yıllar Önce Bugün (Anı) görünümü: seçili yılın eşleşen medya kimlikleri.
+    Memory {
+        ids: Vec<i64>,
+    },
     /// Tek yerin fotoğrafları (haritadaki işaretten açılır).
     Place {
         id: i64,
@@ -77,8 +83,7 @@ impl View {
 /// Alaka sırasıyla tek bölümün başlığı.
 pub const RANKED_TITLE: &str = "En alakalı";
 
-/// Tarih sıralamalarında bölümleme. Ad, boyut ve puan sıralamaları kendi
-/// bölümlerini kurar; `None` tek bölümdür.
+/// Tarih sıralamalarında bölümleme. Ad ve boyut sıralamaları tek bölüm kurar; `None` tek bölümdür.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Grouping {
@@ -102,8 +107,6 @@ pub enum SortKey {
     Name,
     /// Dosya boyutu.
     Size,
-    /// Puan (aynı puanlar çekim tarihine göre).
-    Rating,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
@@ -166,13 +169,9 @@ pub struct TileItem {
     pub hash: String,
     /// Genişlik / yükseklik (EXIF yönlendirmesi uygulanmış). Boyut bilinmiyorsa 1.5.
     pub aspect: f32,
-    pub rating: u8,
-    pub label: Option<String>,
     pub favorite: bool,
-    /// `none` | `pick` | `reject`
-    pub flag: String,
-    /// `NEF`, `CR2`, `ARW`… ya da `DNG`; JPEG/HEIC için yok.
-    pub raw: Option<String>,
+    pub archived: bool,
+    pub trashed: bool,
     pub video: bool,
     /// Video süresi (ms); fotoğrafta ya da süre okunamadıysa yok.
     pub duration_ms: Option<i64>,
@@ -194,24 +193,19 @@ pub struct TimelineSlice {
 }
 
 const LOCAL_SECONDS: &str = "(m.taken_at_utc + COALESCE(m.tz_offset_min, 0) * 60000) / 1000";
-/// Eklenme anı UTC ms; bölüm bu makinenin saat dilimiyle.
 const ADDED_SECONDS: &str = "m.imported_at / 1000";
 
-/// Görünümün SQL gövdesi: ek JOIN'ler, WHERE, bölüm anahtarı ve sıralama.
 struct Plan {
     joins: String,
     where_sql: String,
     params: Vec<Value>,
     key: String,
-    /// Bölüm başlığı için ek sütun (etkinlik, kişi, yer adı).
     title: String,
     subtitle: String,
     order: String,
-    /// Anahtar bir tarih (`2026-10-24`, `2026-10`, `2026`); başlık ondan üretilir.
     dated: bool,
 }
 
-/// Sıralamaya göre bölüm anahtarı, başlık sütunu, tarih mi ve ORDER BY.
 fn arrangement(a: Arrange) -> (String, String, bool, String) {
     let dir = a.dir.sql();
     let date_key = |secs: &str, modifier: &str| {
@@ -229,14 +223,6 @@ fn arrangement(a: Arrange) -> (String, String, bool, String) {
         SortKey::Added => (date_key(ADDED_SECONDS, ", 'localtime'"), format!("m.imported_at {dir}, m.id {dir}")),
         SortKey::Name => (single("Ada göre"), format!("m.original_filename COLLATE NOCASE {dir}, m.id {dir}")),
         SortKey::Size => (single("Boyuta göre"), format!("m.size_bytes {dir}, m.id {dir}")),
-        SortKey::Rating => (
-            (
-                "'r' || m.rating".to_owned(),
-                "CASE m.rating WHEN 0 THEN 'Puansız' ELSE m.rating || ' yıldız' END".to_owned(),
-                false,
-            ),
-            format!("m.rating {dir}, m.taken_at_utc DESC, m.id DESC"),
-        ),
     };
     (key, title, dated, order)
 }
@@ -253,12 +239,13 @@ fn plan(conn: &Connection, view: &View, arrange: Arrange, ranked: Option<&[i64]>
         order: order.clone(),
         dated,
     };
-    let base = "m.soft_deleted_at IS NULL".to_owned();
+    let active = "m.soft_deleted_at IS NULL AND m.is_archived = 0".to_owned();
+    let alive = "m.soft_deleted_at IS NULL".to_owned();
     if let Some(ids) = ranked {
         let json = serde_json::to_string(ids).map_err(|e| AppError::Invalid(e.to_string()))?;
         return Ok(Plan {
             joins: "JOIN json_each(?1) r ON r.value = m.id".into(),
-            where_sql: base,
+            where_sql: alive,
             params: vec![Value::Text(json)],
             key: "'r'".into(),
             title: format!("'{RANKED_TITLE}'"),
@@ -268,15 +255,25 @@ fn plan(conn: &Connection, view: &View, arrange: Arrange, ranked: Option<&[i64]>
         });
     }
     Ok(match view {
-        View::All => by_date(base, Vec::new()),
-        View::Favorites => by_date(format!("{base} AND m.is_favorite = 1"), Vec::new()),
-        View::Videos => by_date(format!("{base} AND m.file_type = 'video'"), Vec::new()),
-        View::Library { id } => by_date(format!("{base} AND m.library_id = ?1"), vec![Value::Integer(*id)]),
+        View::All => by_date(active, Vec::new()),
+        View::Favorites => by_date(format!("{active} AND m.is_favorite = 1"), Vec::new()),
+        View::Videos => by_date(format!("{active} AND m.file_type = 'video'"), Vec::new()),
+        View::Archived => by_date(format!("{alive} AND m.is_archived = 1"), Vec::new()),
+        View::Trash => Plan {
+            joins: String::new(),
+            where_sql: "m.soft_deleted_at IS NOT NULL".into(),
+            params: Vec::new(),
+            key: "strftime('%Y-%m-%d', m.soft_deleted_at / 1000, 'unixepoch', 'localtime')".into(),
+            title: "NULL".into(),
+            subtitle: "NULL".into(),
+            order: "m.soft_deleted_at DESC, m.id DESC".into(),
+            dated: true,
+        },
+        View::Library { id } => by_date(format!("{alive} AND m.library_id = ?1"), vec![Value::Integer(*id)]),
         View::Album { id } => by_date(
-            format!("{base} AND EXISTS (SELECT 1 FROM album_media am WHERE am.album_id = ?1 AND am.media_id = m.id)"),
+            format!("{alive} AND EXISTS (SELECT 1 FROM album_media am WHERE am.album_id = ?1 AND am.media_id = m.id)"),
             vec![Value::Integer(*id)],
         ),
-        // Metinli sorgular `ranked` ile gelir; burada yalnızca süzgeçler.
         View::SmartAlbum { id } => {
             let album = loupe_search::albums::get(conn, loupe_search::SmartAlbumId(*id))?;
             let compiled = loupe_search::compile::compile(&album.query);
@@ -288,18 +285,31 @@ fn plan(conn: &Connection, view: &View, arrange: Arrange, ranked: Option<&[i64]>
             by_date(compiled.where_sql, compiled.params)
         }
         View::Person { id } => by_date(
-            format!("{base} AND EXISTS (SELECT 1 FROM v_face_person v WHERE v.media_id = m.id AND v.person_id = ?1)"),
+            format!("{active} AND EXISTS (SELECT 1 FROM v_face_person v WHERE v.media_id = m.id AND v.person_id = ?1)"),
             vec![Value::Integer(*id)],
         ),
         View::Cluster { id } => by_date(
             format!(
-                "{base} AND EXISTS (SELECT 1 FROM faces f WHERE f.media_id = m.id AND f.cluster_id = ?1
+                "{active} AND EXISTS (SELECT 1 FROM faces f WHERE f.media_id = m.id AND f.cluster_id = ?1
                                      AND f.is_rejected = 0)"
             ),
             vec![Value::Integer(*id)],
         ),
+        View::Memory { ids } => {
+            let json = serde_json::to_string(ids).map_err(|e| AppError::Invalid(e.to_string()))?;
+            let (key, title, dated, order) = arrangement(Arrange { dir: SortDir::Asc, ..arrange });
+            Plan {
+                joins: "JOIN json_each(?1) mem ON mem.value = m.id".into(),
+                where_sql: active,
+                params: vec![Value::Text(json)],
+                key,
+                title,
+                subtitle: "NULL".into(),
+                order,
+                dated,
+            }
+        }
         View::Event { id } => {
-            // Etkinlik bir hikâyedir: varsayılan diziliş çekim sırasıyla (eskiden yeniye).
             let (key, title, dated, order) = if arrange == Arrange::default() {
                 arrangement(Arrange { dir: SortDir::Asc, ..arrange })
             } else {
@@ -309,7 +319,7 @@ fn plan(conn: &Connection, view: &View, arrange: Arrange, ranked: Option<&[i64]>
                 joins:
                     "JOIN event_media em ON em.media_id = m.id AND em.source <> 'user_excluded' AND em.event_id = ?1"
                         .into(),
-                where_sql: base,
+                where_sql: active,
                 params: vec![Value::Integer(*id)],
                 key,
                 title,
@@ -322,7 +332,7 @@ fn plan(conn: &Connection, view: &View, arrange: Arrange, ranked: Option<&[i64]>
             joins: "JOIN event_media em ON em.media_id = m.id AND em.source <> 'user_excluded'
                     JOIN events e ON e.id = em.event_id"
                 .into(),
-            where_sql: base,
+            where_sql: active,
             params: Vec::new(),
             key: "'e' || e.id".into(),
             title: "e.title".into(),
@@ -335,7 +345,7 @@ fn plan(conn: &Connection, view: &View, arrange: Arrange, ranked: Option<&[i64]>
                       ON vp.media_id = m.id
                     JOIN persons p ON p.id = vp.person_id AND p.is_hidden = 0"
                 .into(),
-            where_sql: base,
+            where_sql: active,
             params: Vec::new(),
             key: "'p' || p.id".into(),
             title: "p.name".into(),
@@ -343,10 +353,10 @@ fn plan(conn: &Connection, view: &View, arrange: Arrange, ranked: Option<&[i64]>
             order: "p.name COLLATE NOCASE, p.id, m.taken_at_utc DESC, m.id DESC".into(),
             dated: false,
         },
-        View::Place { id } => by_date(format!("{base} AND m.location_id = ?1"), vec![Value::Integer(*id)]),
+        View::Place { id } => by_date(format!("{active} AND m.location_id = ?1"), vec![Value::Integer(*id)]),
         View::Places => Plan {
             joins: String::new(),
-            where_sql: format!("{base} AND m.location_id IS NOT NULL"),
+            where_sql: format!("{active} AND m.location_id IS NOT NULL"),
             params: Vec::new(),
             key: "'l' || l.id".into(),
             title: "COALESCE(l.user_label, l.locality, l.admin2, l.admin1, l.country)".into(),
@@ -383,7 +393,6 @@ pub fn date_title(key: &str) -> (String, Option<String>) {
     match parts.next().and_then(|d| d.parse::<u32>().ok()) {
         Some(d) => {
             let days = days_from_civil(y, m.parse().unwrap_or(1), d);
-            // 1970-01-01 perşembe (Pazartesi = 0 dizisinde 3).
             let wd = usize::try_from((days + 3).rem_euclid(7)).unwrap_or(0);
             (format!("{d} {month} {y}"), TR_WEEKDAYS.get(wd).map(|s| (*s).to_owned()))
         }
@@ -452,7 +461,6 @@ fn sections(conn: &Connection, p: &Plan) -> AppResult<Vec<Section>> {
 pub(crate) fn aspect(w: Option<i64>, h: Option<i64>, orientation: Option<i64>) -> f32 {
     match (w, h) {
         (Some(w), Some(h)) if w > 0 && h > 0 => {
-            // EXIF 5–8: 90° döndürülmüş; genişlik ve yükseklik yer değiştirir.
             let (w, h) = if matches!(orientation, Some(5..=8)) { (h, w) } else { (w, h) };
             ((w as f64 / h as f64) as f32).clamp(0.1, 10.0)
         }
@@ -460,8 +468,8 @@ pub(crate) fn aspect(w: Option<i64>, h: Option<i64>, orientation: Option<i64>) -
     }
 }
 
-const ITEM_COLS: &str = "m.id, m.blake3, m.width, m.height, m.orientation, m.rating, m.color_label, m.is_favorite,
-    m.flag, m.file_type, m.raw_format, m.taken_at_utc, m.tz_offset_min,
+const ITEM_COLS: &str = "m.id, m.blake3, m.width, m.height, m.orientation, m.is_favorite,
+    m.is_archived, m.soft_deleted_at, m.file_type, m.taken_at_utc, m.tz_offset_min,
     (SELECT lb.state FROM libraries lb WHERE lb.id = m.library_id),
     (SELECT CASE WHEN count(*) = 0 THEN 'local'
                  WHEN sum(s.state IN ('error','conflict')) > 0 THEN 'error'
@@ -489,24 +497,22 @@ fn items(conn: &Connection, p: &Plan, offset: u32, limit: u32) -> AppResult<Vec<
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params_from_iter(params.iter()), |r| {
         let blake: Vec<u8> = r.get(1)?;
-        let file_type: String = r.get(9)?;
-        let raw: Option<String> = r.get(10)?;
-        let lib_state: Option<String> = r.get(13)?;
-        let sync: String = r.get(14)?;
-        let edit: Option<i64> = r.get(16)?;
+        let soft_deleted_at: Option<i64> = r.get(7)?;
+        let file_type: String = r.get(8)?;
+        let lib_state: Option<String> = r.get(11)?;
+        let sync: String = r.get(12)?;
+        let edit: Option<i64> = r.get(14)?;
         let base = aspect(r.get(2)?, r.get(3)?, r.get(4)?);
         Ok(TileItem {
             id: r.get(0)?,
             hash: blake.iter().map(|b| format!("{b:02x}")).collect(),
-            aspect: if edit.is_some() { edited_aspect(base, r.get::<_, Option<String>>(17)?.as_deref()) } else { base },
+            aspect: if edit.is_some() { edited_aspect(base, r.get::<_, Option<String>>(15)?.as_deref()) } else { base },
             edit: edit.unwrap_or(0),
-            rating: r.get(5)?,
-            label: r.get(6)?,
-            favorite: r.get(7)?,
-            flag: r.get(8)?,
-            raw: raw.or_else(|| (file_type == "dng").then(|| "DNG".to_owned())),
+            favorite: r.get(5)?,
+            archived: r.get(6)?,
+            trashed: soft_deleted_at.is_some(),
             video: file_type == "video",
-            duration_ms: r.get(15)?,
+            duration_ms: r.get(13)?,
             sync: if lib_state.as_deref() != Some("online") {
                 "offline"
             } else {
@@ -517,19 +523,17 @@ fn items(conn: &Connection, p: &Plan, offset: u32, limit: u32) -> AppResult<Vec<
                     _ => "local",
                 }
             },
-            taken_at_utc: r.get(11)?,
-            tz_offset_min: r.get(12)?,
+            taken_at_utc: r.get(9)?,
+            tz_offset_min: r.get(10)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Görünümün `offset..offset+limit` dilimi ve tüm bölümleri.
 pub fn slice(pool: &Pool, req: &TimelineRequest) -> AppResult<TimelineSlice> {
     slice_ranked(pool, req, None)
 }
 
-/// `ranked`: aramanın alaka sırasıyla medya kimlikleri (tek bölüm, "En alakalı").
 pub fn slice_ranked(pool: &Pool, req: &TimelineRequest, ranked: Option<&[i64]>) -> AppResult<TimelineSlice> {
     if req.limit == 0 || req.limit > MAX_SLICE {
         return Err(AppError::Invalid(format!("dilim boyu 1–{MAX_SLICE} olmalı: {}", req.limit)));
@@ -551,7 +555,6 @@ fn to_db(e: AppError) -> loupe_db::DbError {
     }
 }
 
-/// Bir görünümdeki medya sayısı (kenar çubuğu sayaçları).
 pub fn count(pool: &Pool, view: &View) -> AppResult<u64> {
     pool.read(|c| {
         let p = plan(c, view, Arrange::default(), None).map_err(to_db)?;
@@ -565,7 +568,6 @@ pub fn count(pool: &Pool, view: &View) -> AppResult<u64> {
     .map_err(AppError::from)
 }
 
-/// Kenar çubuğu: akıllı albümler.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SmartAlbumDto {

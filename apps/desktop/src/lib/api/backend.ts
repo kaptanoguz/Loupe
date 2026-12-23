@@ -11,7 +11,6 @@ import type {
   AddedLibrary,
   AiStatusDto,
   AlbumDto,
-  ModelsDto,
   AppErrorDto,
   AutoTone,
   EditRecipe,
@@ -22,9 +21,8 @@ import type {
   CloudTargetInput,
   CloudTargetStatusDto,
   ConflictPolicy,
-  CullRequest,
-  CullResult,
   DeviceDto,
+  DuplicateGroupDto,
   EncryptionDto,
   EventCard,
   PlacePin,
@@ -33,15 +31,19 @@ import type {
   ImageSize,
   ImportRequest,
   ImportSessionDto,
-  IphoneDto,
-  TrashResultDto,
   InspectorDetail,
   LibraryDto,
   LibraryPatch,
+  MediaPatchRequest,
+  MediaPatchResult,
+  MemoryCardDto,
+  ModelsDto,
   PairingQrDto,
   PaletteRequest,
   PaletteResult,
   PeopleDto,
+  PhoneDto,
+  PlacePinDto,
   RecoveryAnswer,
   RecoveryDraftDto,
   ResourceMode,
@@ -51,20 +53,28 @@ import type {
   StatusDto,
   TimelineRequest,
   TimelineSlice,
+  TrashResultDto,
   VerifyRunDto,
 } from "./types";
 
 export interface Backend {
   pickOrAddLibraryRoot(path?: string, name?: string, managed?: boolean): Promise<AddedLibrary | null>;
   pickImportSource(): Promise<string | null>;
-  findIphone(): Promise<IphoneDto[]>;
+  findPhones(): Promise<PhoneDto[]>;
   removeLibrary(id: number): Promise<number>;
-  trashMedia(ids: number[]): Promise<TrashResultDto>;
+  /** Uygulama içi Çöp Kutusu'na taşır (`soft_deleted_at`). Döner: taşınan sayısı. */
+  trashMedia(ids: number[]): Promise<number>;
+  /** Uygulama içi Çöp Kutusu'ndan geri yükler. Döner: geri yüklenen sayısı. */
+  restoreMedia(ids: number[]): Promise<number>;
+  /** Seçili öğeleri diskten kalıcı olarak siler. */
+  purgeMedia(ids: number[]): Promise<TrashResultDto>;
+  /** Çöp Kutusu'ndaki tüm öğeleri diskten kalıcı olarak siler. */
+  emptyTrash(): Promise<TrashResultDto>;
   listLibraries(): Promise<LibraryDto[]>;
   refreshLibraries(): Promise<LibraryDto[]>;
   startImport(req: ImportRequest): Promise<ImportSessionDto>;
   updateLibrary(id: number, patch: LibraryPatch): Promise<LibraryDto>;
-  /** Medyayı sistemin varsayılan uygulamasında açar (video oynatıcı). */
+  /** Medyayı sistemin varsayılan uygulamasında açar. */
   openMedia(id: number): Promise<void>;
   /** Dosyanın klasörünü dosya yöneticisinde açar. Döner: klasör yolu. */
   revealMedia(id: number): Promise<string>;
@@ -76,7 +86,10 @@ export interface Backend {
   timelineSlice(req: TimelineRequest): Promise<TimelineSlice>;
   prioritizeViewport(ids: number[]): Promise<number>;
   inspectorDetail(id: number): Promise<InspectorDetail>;
-  setRatingLabelFavorite(req: CullRequest): Promise<CullResult[]>;
+  updateMedia(req: MediaPatchRequest): Promise<MediaPatchResult[]>;
+  listMemories(): Promise<MemoryCardDto[]>;
+  listPlaces(): Promise<PlacePinDto[]>;
+  listDuplicates(): Promise<DuplicateGroupDto[]>;
   sidebar(): Promise<SidebarDto>;
   status(): Promise<StatusDto>;
 
@@ -159,7 +172,7 @@ export interface Backend {
   openInEditor(id: number, editor: ExternalEditorDto["id"]): Promise<void>;
 
   /**
-   * `<img src>` için küçük resim (ya da `orig`: tam çözünürlük) adresi.
+   * `<img src>` veya `<video src>` için küçük resim (ya da `orig`: tam çözünürlük) adresi.
    * `edit` > 0: düzenlenmiş sürüm (revizyon adreste, önbellek bozulmaz).
    */
   thumbUrl(size: ImageSize, hash: string, edit?: number): string;
@@ -189,9 +202,12 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 export const tauriBackend: Backend = {
   pickOrAddLibraryRoot: (path, name, managed) => call("pick_or_add_library_root", { path, name, managed }),
   pickImportSource: () => call("pick_import_source"),
-  findIphone: () => call("find_iphone"),
+  findPhones: () => call("find_phones"),
   removeLibrary: (id) => call("remove_library", { id }),
   trashMedia: (ids) => call("trash_media", { ids }),
+  restoreMedia: (ids) => call("restore_media", { ids }),
+  purgeMedia: (ids) => call("purge_media", { ids }),
+  emptyTrash: () => call("empty_trash"),
   listLibraries: () => call("list_libraries"),
   refreshLibraries: () => call("refresh_libraries"),
   startImport: (req) => call("start_import", { req }),
@@ -211,7 +227,10 @@ export const tauriBackend: Backend = {
   timelineSlice: (req) => call("get_timeline_slice", { req }),
   prioritizeViewport: (ids) => call("prioritize_viewport", { ids }),
   inspectorDetail: (id) => call("get_media_inspector_detail", { id }),
-  setRatingLabelFavorite: (req) => call("set_rating_label_favorite", { req }),
+  updateMedia: (req) => call("update_media", { req }),
+  listMemories: () => call("list_memories"),
+  listPlaces: () => call("list_places"),
+  listDuplicates: () => call("list_duplicates"),
   sidebar: () => call("get_sidebar"),
   status: () => call("get_status"),
 

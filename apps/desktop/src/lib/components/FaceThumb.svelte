@@ -9,22 +9,26 @@
     width: number;
     height: number;
     size?: ThumbSize;
+    circle?: boolean;
   }
 
-  let { catalog, face, width, height, size = "lg" }: Props = $props();
+  let { catalog, face, width, height, size = "lg", circle = true }: Props = $props();
 
   const crop = $derived(face ? faceCrop(face, width, height) : null);
 </script>
 
-<!-- Kare ya da portre, 2px köşe: kişi kapakları asla daire değildir. -->
-<div class="relative shrink-0 overflow-hidden rounded-xs bg-raised" style:width="{width}px" style:height="{height}px">
+<div
+  class="relative shrink-0 overflow-hidden bg-raised shadow-sm {circle ? 'rounded-full' : 'rounded-md'}"
+  style:width="{width}px"
+  style:height="{height}px"
+>
   {#if face && crop}
     <img
       src={catalog.backend.thumbUrl(size, face.hash)}
       alt=""
       loading="lazy"
       draggable="false"
-      class="absolute max-w-none"
+      class="absolute max-w-none transition-transform duration-300"
       style:width="{crop.width}px"
       style:height="{crop.height}px"
       style:left="{crop.left}px"

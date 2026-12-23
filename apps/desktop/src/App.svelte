@@ -3,9 +3,15 @@
   import { onDestroy, onMount } from "svelte";
 
   import { type Backend, createBackend } from "./lib/api/backend";
-  import type { ImportRequest, ImportSessionDto } from "./lib/api/types";
+  import type { ImportRequest, ImportSessionDto, PhoneDto } from "./lib/api/types";
+  import AlbumPicker from "./lib/components/AlbumPicker.svelte";
+  import ContextMenu from "./lib/components/ContextMenu.svelte";
+  import Duplicates from "./lib/components/Duplicates.svelte";
+  import Editor from "./lib/components/Editor.svelte";
   import Events from "./lib/components/Events.svelte";
+  import Explore from "./lib/components/Explore.svelte";
   import Grid from "./lib/components/Grid.svelte";
+  import ImportDialog, { type ImportSource } from "./lib/components/ImportDialog.svelte";
   import Inspector from "./lib/components/Inspector.svelte";
   import Loupe from "./lib/components/Loupe.svelte";
   import Palette, { type CommandId, type PaletteCommand } from "./lib/components/Palette.svelte";
@@ -13,14 +19,10 @@
   import PlacesMap from "./lib/components/PlacesMap.svelte";
   import Settings from "./lib/components/Settings.svelte";
   import Sidebar from "./lib/components/Sidebar.svelte";
+  import Slideshow from "./lib/components/Slideshow.svelte";
   import StatusBar from "./lib/components/StatusBar.svelte";
   import TrashDialog from "./lib/components/TrashDialog.svelte";
   import ViewHeader from "./lib/components/ViewHeader.svelte";
-  import ImportDialog, { type ImportSource } from "./lib/components/ImportDialog.svelte";
-  import AlbumPicker from "./lib/components/AlbumPicker.svelte";
-  import ContextMenu from "./lib/components/ContextMenu.svelte";
-  import Editor from "./lib/components/Editor.svelte";
-  import Slideshow from "./lib/components/Slideshow.svelte";
   import WifiModal from "./lib/components/WifiModal.svelte";
   import { LayoutEngine } from "./lib/layout/engine";
   import { Catalog, isPageView } from "./lib/state/catalog.svelte";
@@ -33,7 +35,6 @@
 
   let { backend = createBackend(), engine = new LayoutEngine() }: Props = $props();
 
-  // Uygulama ömrü boyunca tek katalog ve tek düzen motoru.
   // svelte-ignore state_referenced_locally
   const catalog = new Catalog(backend);
   // svelte-ignore state_referenced_locally
@@ -44,7 +45,6 @@
 
   const STATUS_POLL_MS = 2000;
   const IMPORT_POLL_MS = 400;
-  /** İçe aktarma sürerken yeni karolar bu aralıkla görünür. */
   const IMPORT_REFRESH_MS = 3000;
 
   onMount(() => {
@@ -105,7 +105,6 @@
     return target?.id ?? null;
   }
 
-  /** İçe aktarma penceresinin kaynağı; pencere hedefi, düzeni ve modu sorar. */
   let importSource = $state<ImportSource | null>(null);
 
   async function startImport(): Promise<void> {
@@ -131,22 +130,6 @@
     }
   }
 
-  /** Onaylanan fotoğrafları Çöp Kutusu'na taşır. */
-  async function trashMedia(ids: number[]): Promise<void> {
-    try {
-      const r = await backend.trashMedia(ids);
-      catalog.clearMarks();
-      void catalog.open(catalog.view);
-      void catalog.refreshSidebar();
-      const local = r.loupeTrash > 0 ? t("app.trashLocal", { n: r.loupeTrash, dir: r.loupeTrashDir ?? "" }) : "";
-      if (r.failed.length > 0) catalog.error = t("app.trashPartial", { n: r.trashed, failed: r.failed.length, reason: r.failed[0]?.reason ?? "" });
-      else catalog.flash(t("app.trashed", { n: r.trashed }) + local);
-    } catch (e) {
-      fail(e);
-    }
-  }
-
-  /** Klasörü Loupe'den kaldırır; dosyalar diskte kalır. */
   async function removeLibrary(id: number): Promise<void> {
     try {
       const removed = await backend.removeLibrary(id);
@@ -159,31 +142,39 @@
     }
   }
 
-  let searchingIphone = $state(false);
+  let searchingPhone = $state(false);
 
-  /** Kabloyla bağlı iPhone'un DCIM klasörünü kopyalar; aktarılmış olanlar özetle atlanır. */
-  async function importIphone(): Promise<void> {
-    if (importTarget() === null || searchingIphone) return;
-    searchingIphone = true;
+  /** USB ile bağlı Android (MTP/PTP/USB depolama) ya da iPhone (AFC) fotoğraflarını içe aktarır. */
+  async function importPhone(preselected?: PhoneDto): Promise<void> {
+    if (importTarget() === null || searchingPhone) return;
+    if (preselected) {
+      importSource = { kind: "phone", phone: preselected, path: preselected.dcim };
+      catalog.overlay = "import";
+      return;
+    }
+    searchingPhone = true;
     try {
-      const [phone] = await backend.findIphone();
+      const [phone] = await backend.findPhones();
       if (!phone) {
-        catalog.error = t("app.iphoneMissing");
+        catalog.error = t("app.phoneMissing");
         return;
       }
-      importSource = { kind: "iphone", path: phone.dcim };
+      importSource = { kind: "phone", phone, path: phone.dcim };
       catalog.overlay = "import";
     } catch (e) {
       fail(e);
     } finally {
-      searchingIphone = false;
+      searchingPhone = false;
     }
   }
 
   const commands = $derived.by((): PaletteCommand[] => [
-    { id: "verify", label: t("cmd.verify"), hint: t("cmd.verifyHint") },
+    { id: "explore", label: t("cmd.explore"), hint: t("cmd.exploreHint") },
+    { id: "duplicates", label: t("cmd.duplicates"), hint: t("cmd.duplicatesHint") },
+    { id: "phone", label: t("cmd.phone"), hint: t("cmd.phoneHint") },
     { id: "wifi", label: t("cmd.wifi"), hint: t("cmd.wifiHint") },
-    { id: "iphone", label: t("cmd.iphone"), hint: t("cmd.iphoneHint") },
+    { id: "theme", label: t("cmd.theme"), hint: t("cmd.themeHint") },
+    { id: "verify", label: t("cmd.verify"), hint: t("cmd.verifyHint") },
     { id: "cloud", label: t("cmd.cloud"), hint: t("cmd.cloudHint") },
     {
       id: "ai-pause",
@@ -200,6 +191,15 @@
   async function runCommand(id: CommandId): Promise<void> {
     try {
       switch (id) {
+        case "explore":
+        case "duplicates":
+        case "people":
+        case "events":
+          void catalog.open({ kind: id });
+          break;
+        case "theme":
+          catalog.toggleTheme();
+          break;
         case "verify": {
           const started = await backend.verifyLibrary();
           catalog.flash(
@@ -211,8 +211,8 @@
         case "wifi":
           catalog.overlay = "wifi";
           break;
-        case "iphone":
-          await importIphone();
+        case "phone":
+          await importPhone();
           break;
         case "cloud": {
           const st = await backend.startCloudSync();
@@ -241,10 +241,6 @@
           catalog.overlay = null;
           catalog.openEditor();
           break;
-        case "people":
-        case "events":
-          void catalog.open({ kind: id });
-          break;
         case "settings":
           catalog.openSettings("libraries");
           break;
@@ -263,14 +259,12 @@
       if (catalog.slideKey(e.key)) e.preventDefault();
       return;
     }
-    // Ctrl/⌘+K metin alanındayken de çalışır (palet açıkken onu kapatır).
     if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) {
       e.preventDefault();
       catalog.dispatch({ type: "palette" });
       return;
     }
     if (catalog.menu) {
-      // Menü kendi okları ve Enter'ı işler; Esc kapatır.
       if (e.key === "Escape") {
         e.preventDefault();
         catalog.menu = null;
@@ -278,7 +272,6 @@
       return;
     }
     if (catalog.overlay) {
-      // Modallar kendi tuşlarını işler; Esc hepsini kapatır.
       if (e.key === "Escape" && catalog.overlay !== "palette") {
         e.preventDefault();
         catalog.overlay = null;
@@ -302,15 +295,19 @@
         {catalog}
         onAddFolder={addFolder}
         onImport={startImport}
-        onImportIphone={importIphone}
+        onImportPhone={(p) => void importPhone(p)}
         onRemoveLibrary={removeLibrary}
-        {searchingIphone}
+        {searchingPhone}
         {importing}
       />
-      {#if catalog.view.kind === "people"}
+      {#if catalog.view.kind === "explore"}
+        <Explore {catalog} />
+      {:else if catalog.view.kind === "people"}
         <People {catalog} />
       {:else if catalog.view.kind === "events"}
         <Events {catalog} />
+      {:else if catalog.view.kind === "duplicates"}
+        <Duplicates {catalog} />
       {:else}
         <div class="flex min-w-0 flex-1 flex-col">
           <ViewHeader {catalog} />
@@ -329,6 +326,7 @@
     </div>
     {#if catalog.inspectorOpen && !page}
       <Inspector
+        {catalog}
         detail={catalog.detail}
         onFavorite={(id) => catalog.toggleFavorite([id])}
         onReveal={(id) => void catalog.reveal(id)}
@@ -353,11 +351,13 @@
 {:else if catalog.overlay === "wifi"}
   <WifiModal {catalog} />
 {:else if catalog.overlay === "settings"}
-  <Settings {catalog} />
+  <Settings {catalog} onImportPhone={(p) => void importPhone(p)} />
 {:else if catalog.overlay === "import" && importSource}
   <ImportDialog {catalog} source={importSource} onPickSource={() => backend.pickImportSource()} onStart={runImport} />
 {:else if catalog.overlay === "album"}
   <AlbumPicker {catalog} ids={catalog.targetIds()} />
 {:else if catalog.overlay === "trash"}
-  <TrashDialog {catalog} ids={catalog.targetIds()} onConfirm={trashMedia} />
+  <TrashDialog {catalog} ids={catalog.targetIds()} mode={catalog.view.kind === "trash" ? "purge" : "soft"} />
+{:else if catalog.overlay === "empty_trash"}
+  <TrashDialog {catalog} ids={[]} mode="empty" />
 {/if}

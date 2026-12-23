@@ -1,5 +1,6 @@
 <script lang="ts">
   import SlidersHorizontal from "@lucide/svelte/icons/sliders-horizontal";
+  import { fade } from "svelte/transition";
 
   import type { Grouping, SortDir, SortKey } from "../api/types";
   import { ROW_HEIGHTS, type ZoomLevel } from "../design/layout";
@@ -19,7 +20,6 @@
     { value: "added", label: t("arrange.added") },
     { value: "name", label: t("arrange.name") },
     { value: "size", label: t("arrange.size") },
-    { value: "rating", label: t("arrange.rating") },
   ];
   const GROUPS: { value: Grouping; label: string }[] = [
     { value: "day", label: t("arrange.day") },
@@ -34,7 +34,6 @@
     { value: 3, label: t("arrange.xlarge") },
   ];
 
-  /** Yönün okunuşu sıralamaya göre değişir. */
   const dirs = $derived.by((): { value: SortDir; label: string }[] => {
     switch (catalog.sort) {
       case "name":
@@ -47,8 +46,6 @@
           { value: "desc", label: t("arrange.bigFirst") },
           { value: "asc", label: t("arrange.smallFirst") },
         ];
-      case "rating":
-        return [{ value: "desc", label: t("arrange.highFirst") }];
       default:
         return [
           { value: "desc", label: t("arrange.newFirst") },
@@ -60,7 +57,6 @@
   const canGroup = $derived(groupable(catalog.arrange));
 
   function pickSort(sort: SortKey): void {
-    // Ada göre doğal yön A → Z; diğerlerinde büyük / yeni önce.
     void catalog.setArrange({ sort, dir: sort === "name" ? "asc" : "desc" });
   }
 
@@ -86,61 +82,60 @@
     aria-haspopup="dialog"
     title={t("arrange.title")}
   >
-    <SlidersHorizontal size={14} strokeWidth={1.5} />{sortLabel}
+    <SlidersHorizontal size={14} strokeWidth={1.75} />{sortLabel}
   </button>
   {#if open}
     <div
-      class="absolute right-0 top-full z-20 mt-1 flex w-72 flex-col gap-3 rounded-sm border border-line bg-surface p-3"
+      class="absolute right-0 top-full z-20 mt-1.5 flex w-72 flex-col gap-3 rounded-xl border border-line bg-surface p-3.5 shadow-md"
       role="dialog"
       aria-label={t("arrange.label")}
+      transition:fade={{ duration: 130 }}
     >
-      <fieldset class="flex flex-col gap-1">
+      <fieldset class="flex flex-col gap-1.5">
         <legend class="label mb-1">{t("arrange.sort")}</legend>
-        <div class="grid grid-cols-2 gap-1">
+        <div class="grid grid-cols-2 gap-1.5">
           {#each SORTS as s (s.value)}
             <button
-              class="btn h-6 justify-start {catalog.sort === s.value ? 'border-amber text-ink' : 'text-ink-2'}"
+              class="btn h-7 justify-start text-xs {catalog.sort === s.value ? 'border-accent bg-accent-soft text-accent' : 'text-ink-2'}"
               aria-pressed={catalog.sort === s.value}
               onclick={() => pickSort(s.value)}>{s.label}</button
             >
           {/each}
         </div>
       </fieldset>
-      <fieldset class="flex flex-col gap-1">
+      <fieldset class="flex flex-col gap-1.5">
         <legend class="label mb-1">{t("arrange.dir")}</legend>
-        <div class="flex gap-1">
+        <div class="flex gap-1.5">
           {#each dirs as d (d.value)}
             <button
-              class="btn h-6 flex-1 {catalog.dir === d.value ? 'border-amber text-ink' : 'text-ink-2'}"
+              class="btn h-7 flex-1 justify-center text-xs {catalog.dir === d.value ? 'border-accent bg-accent-soft text-accent' : 'text-ink-2'}"
               aria-pressed={catalog.dir === d.value}
               onclick={() => catalog.setArrange({ dir: d.value })}>{d.label}</button
             >
           {/each}
         </div>
       </fieldset>
-      <fieldset class="flex flex-col gap-1" disabled={!canGroup}>
+      <fieldset class="flex flex-col gap-1.5" disabled={!canGroup}>
         <legend class="label mb-1">{t("arrange.group")}</legend>
-        <div class="flex gap-1">
+        <div class="flex gap-1.5">
           {#each GROUPS as g (g.value)}
             <button
-              class="btn h-6 flex-1 {canGroup && catalog.grouping === g.value ? 'border-amber text-ink' : 'text-ink-2'}"
+              class="btn h-7 flex-1 justify-center text-xs {canGroup && catalog.grouping === g.value ? 'border-accent bg-accent-soft text-accent' : 'text-ink-2'}"
               aria-pressed={canGroup && catalog.grouping === g.value}
               onclick={() => catalog.setArrange({ grouping: g.value })}>{g.label}</button
             >
           {/each}
         </div>
         {#if !canGroup}
-          <p class="text-2xs text-ink-3">
-            {catalog.sort === "rating" ? t("arrange.ratingSections") : t("arrange.oneSection")}
-          </p>
+          <p class="text-2xs text-ink-3">{t("arrange.oneSection")}</p>
         {/if}
       </fieldset>
-      <fieldset class="flex flex-col gap-1">
+      <fieldset class="flex flex-col gap-1.5">
         <legend class="label mb-1">{t("arrange.tileSize")}</legend>
-        <div class="flex gap-1">
+        <div class="flex gap-1.5">
           {#each SIZES as z (z.value)}
             <button
-              class="btn h-6 flex-1 px-1 {catalog.zoom === z.value ? 'border-amber text-ink' : 'text-ink-2'}"
+              class="btn h-7 flex-1 justify-center px-1 text-xs {catalog.zoom === z.value ? 'border-accent bg-accent-soft text-accent' : 'text-ink-2'}"
               aria-pressed={catalog.zoom === z.value}
               title={t("arrange.rowTitle", { px: ROW_HEIGHTS[z.value] })}
               onclick={() => (catalog.zoom = z.value)}>{z.label}</button

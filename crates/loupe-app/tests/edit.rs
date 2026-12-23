@@ -104,7 +104,6 @@ fn edits_are_saved_rendered_exported_and_reverted_without_touching_the_original(
     let saved = fx.core.save_edit(tile.id, recipe).unwrap();
     assert!(saved.revision > 0);
     assert_eq!(saved.recipe, recipe);
-    assert_eq!(saved.sidecar, "written");
     // 900×600 → döndürülünce 600×900 → üst yarı: 600×450.
     assert!((saved.aspect - 600.0 / 450.0).abs() < 1e-3, "{}", saved.aspect);
 
@@ -133,11 +132,6 @@ fn edits_are_saved_rendered_exported_and_reverted_without_touching_the_original(
     let full = image::load_from_memory(orig.body()).unwrap();
     assert_eq!((full.width(), full.height()), (600, 450));
 
-    // Tarif .loupe.json'da da var.
-    let json: serde_json::Value =
-        serde_json::from_slice(&fs::read(loupe_media::Sidecar::for_media(&original).json_path()).unwrap()).unwrap();
-    assert_eq!(json["edits"]["ops"][0]["op"], "rotate");
-
     // Dışa aktarma: tam çözünürlük, .jpg eklenir.
     let out = fx.lib_root.join("disari");
     let exp = fx.core.export_edit(tile.id, &out, 90).unwrap();
@@ -155,7 +149,7 @@ fn edits_are_saved_rendered_exported_and_reverted_without_touching_the_original(
     assert!(auto.brightness.abs() <= 40.0);
     assert_eq!(fx.core.edit_state(tile.id).unwrap().revision, saved.revision);
 
-    // Orijinale dönüş: ızgara, küçük resim ve sidecar eski hâline.
+    // Orijinale dönüş: ızgara ve küçük resim eski hâline.
     let reverted = fx.core.revert_edit(tile.id).unwrap();
     assert_eq!((reverted.revision, reverted.recipe), (0, EditRecipe::default()));
     let tile3 = fx.tile();
@@ -164,9 +158,6 @@ fn edits_are_saved_rendered_exported_and_reverted_without_touching_the_original(
     let back = fx.core.handle_thumb(&req(&uri));
     assert_eq!(back.status(), 200);
     assert_eq!(back.headers()["content-type"], "image/webp", "düzenleme yoksa orijinal küçük resim");
-    let json: serde_json::Value =
-        serde_json::from_slice(&fs::read(loupe_media::Sidecar::for_media(&original).json_path()).unwrap()).unwrap();
-    assert!(json.get("edits").is_none());
 
     assert_eq!(fs::read(&original).unwrap(), before, "orijinal dosya değişmemeli");
     assert!(fx.core.save_edit(tile.id, EditRecipe { contrast: f32::NAN, ..EditRecipe::default() }).is_err());

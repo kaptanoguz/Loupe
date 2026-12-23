@@ -92,24 +92,35 @@ fn commands_round_trip_through_ipc() {
     let n = call(&w, "prioritize_viewport", json!({ "ids": [first] })).unwrap();
     assert!(n.as_u64().is_some());
 
-    let culled = call(
+    let updated = call(
         &w,
-        "set_rating_label_favorite",
-        json!({ "req": { "ids": [first], "rating": 4, "label": "red", "favorite": true } }),
+        "update_media",
+        json!({ "req": { "ids": [first], "favorite": true, "description": "Tatil hatırası" } }),
     )
     .unwrap();
-    assert_eq!(culled[0]["rating"], 4);
-    assert_eq!(culled[0]["label"], "red");
-    assert_eq!(culled[0]["favorite"], true);
+    assert_eq!(updated[0]["favorite"], true);
+    assert_eq!(updated[0]["description"], "Tatil hatırası");
 
     let detail = call(&w, "get_media_inspector_detail", json!({ "id": first })).unwrap();
-    assert_eq!(detail["rating"], 4);
+    assert_eq!(detail["favorite"], true);
+    assert_eq!(detail["description"], "Tatil hatırası");
 
     let sidebar = call(&w, "get_sidebar", json!({})).unwrap();
     assert_eq!(sidebar["libraries"].as_array().unwrap().len(), 1);
 
     let status = call(&w, "get_status", json!({})).unwrap();
     assert_eq!(status["totalMedia"], 2);
+    assert!(status["phones"].is_array());
+    assert!(call(&w, "find_phones", json!({})).unwrap().is_array());
+    assert!(call(&w, "list_memories", json!({})).unwrap().is_array());
+    assert!(call(&w, "list_places", json!({})).unwrap().is_array());
+    assert!(call(&w, "list_duplicates", json!({})).unwrap().is_array());
+
+    // Uygulama içi Çöp Kutusu ve geri yükleme
+    assert_eq!(call(&w, "trash_media", json!({ "ids": [first] })).unwrap(), 1);
+    assert_eq!(call(&w, "get_status", json!({})).unwrap()["totalMedia"], 1);
+    assert_eq!(call(&w, "restore_media", json!({ "ids": [first] })).unwrap(), 1);
+    assert_eq!(call(&w, "get_status", json!({})).unwrap()["totalMedia"], 2);
 
     // Hata zarfı arayüzde koda göre dallanmak için sabit.
     let err = call(&w, "get_media_inspector_detail", json!({ "id": 999_999 })).unwrap_err();
@@ -117,17 +128,17 @@ fn commands_round_trip_through_ipc() {
     assert!(err["message"].as_str().is_some());
 
     // Geçersiz argüman komuta ulaşmadan reddedilir.
-    assert!(call(&w, "set_rating_label_favorite", json!({ "req": { "ids": "x" } })).is_err());
+    assert!(call(&w, "update_media", json!({ "req": { "ids": "x" } })).is_err());
 
     // ── Adım 3B ──
     // Palet: belirteçler çipe, sorgu akıllı albüme; metinli sorgu "En alakalı" bölümüyle açılır.
-    let pal = call(&w, "search_palette", json!({ "req": { "input": "rating:>=4 kişi:Yok" } })).unwrap();
+    let pal = call(&w, "search_palette", json!({ "req": { "input": "favorite:yes kişi:Yok" } })).unwrap();
     assert_eq!(pal["total"], 1);
-    assert_eq!(pal["chips"][0]["kind"], "rating");
+    assert_eq!(pal["chips"][0]["kind"], "favorite");
     assert_eq!(pal["chips"][1]["ok"], false);
     assert_eq!(pal["semantic"], false, "AI kapalı: yalnızca sözcük araması");
     let album =
-        call(&w, "save_smart_album", json!({ "name": "Dört yıldız", "query": pal["query"], "pinned": true })).unwrap();
+        call(&w, "save_smart_album", json!({ "name": "Favoriler", "query": pal["query"], "pinned": true })).unwrap();
     let smart = call(
         &w,
         "get_timeline_slice",
@@ -135,7 +146,7 @@ fn commands_round_trip_through_ipc() {
     )
     .unwrap();
     assert_eq!(smart["items"][0]["id"].as_i64(), Some(first));
-    let text = call(&w, "search_palette", json!({ "req": { "input": "A.JPG" } })).unwrap();
+    let text = call(&w, "search_palette", json!({ "req": { "input": "hatırası" } })).unwrap();
     let ranked = call(
         &w,
         "get_timeline_slice",

@@ -36,30 +36,62 @@ describe("Catalog", () => {
     expect(catalog.total).toBe(1500);
   });
 
-  it("puan, etiket ve favori iyimser güncellenir ve çekirdeğe gider", async () => {
-    const { catalog, backend } = await opened();
-    const spy = vi.spyOn(backend, "setRatingLabelFavorite");
+  it("favori, arşiv ve açıklama güncellenir; arşivlenen öğe ana akıştan gizlenir", async () => {
+    const { catalog, backend } = await opened(40);
+    const spy = vi.spyOn(backend, "updateMedia");
     const id = catalog.selectedItem?.id ?? -1;
-    const rev = catalog.rev;
-    catalog.dispatch({ type: "rate", value: 5 });
-    expect(catalog.selectedItem?.rating).toBe(5);
-    expect(catalog.rev).toBeGreaterThan(rev);
-    await vi.waitFor(() => expect(spy).toHaveBeenCalledWith({ ids: [id], rating: 5 }));
-
-    const before = catalog.selectedItem?.label ?? null;
-    catalog.dispatch({ type: "label", label: "green" });
-    expect(catalog.selectedItem?.label).toBe(before === "green" ? null : "green");
-    const fav = catalog.selectedItem?.favorite;
+    const fav = catalog.selectedItem?.favorite ?? false;
     catalog.dispatch({ type: "favorite" });
     expect(catalog.selectedItem?.favorite).toBe(!fav);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledWith({ ids: [id], favorite: !fav }));
+
+    await catalog.saveDescription(id, "Kapadokya balon turu");
+    const detail = await backend.inspectorDetail(id);
+    expect(detail.description).toBe("Kapadokya balon turu");
+
+    await catalog.toggleArchive([id]);
+    expect(catalog.total).toBe(39);
+    await catalog.open({ kind: "archived" });
+    expect(catalog.total).toBe(1);
+    expect(catalog.items[0]?.id).toBe(id);
+  });
+
+  it("iki aşamalı Çöp Kutusu: sil, geri yükle ve boşalt", async () => {
+    const { catalog } = await opened(30);
+    const id = catalog.selectedItem?.id ?? -1;
+    await catalog.softTrash([id]);
+    expect(catalog.total).toBe(29);
+
+    await catalog.open({ kind: "trash" });
+    expect(catalog.total).toBe(1);
+    await catalog.restore([id]);
+    expect(catalog.total).toBe(0);
+
+    await catalog.open({ kind: "all" });
+    expect(catalog.total).toBe(30);
+    await catalog.softTrash([id]);
+    await catalog.open({ kind: "trash" });
+    await catalog.emptyTrash();
+    expect(catalog.total).toBe(0);
+  });
+
+  it("açık ve koyu tema değiştirilir ve saklanır", async () => {
+    const { catalog } = await opened(10);
+    expect(catalog.theme).toBe("dark");
+    catalog.toggleTheme();
+    expect(catalog.theme).toBe("light");
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(localStorage.getItem("loupe.theme")).toBe("light");
+    catalog.setTheme("dark");
+    localStorage.removeItem("loupe.theme");
   });
 
   it("çekirdek hatasında değer geri alınır ve hata gösterilir", async () => {
-    const { catalog, backend } = await opened();
-    vi.spyOn(backend, "setRatingLabelFavorite").mockRejectedValue(new Error("disk salt okunur"));
-    const old = catalog.selectedItem?.rating;
-    await catalog.cull({ ids: [catalog.selectedItem?.id ?? -1], rating: 3 });
-    expect(catalog.selectedItem?.rating).toBe(old);
+    const { catalog, backend } = await opened(20);
+    vi.spyOn(backend, "updateMedia").mockRejectedValue(new Error("disk salt okunur"));
+    const old = catalog.selectedItem?.favorite;
+    await catalog.patchMedia({ ids: [catalog.selectedItem?.id ?? -1], favorite: !old });
+    expect(catalog.selectedItem?.favorite).toBe(old);
     expect(catalog.error).toBe("disk salt okunur");
   });
 
@@ -82,7 +114,7 @@ describe("Catalog", () => {
     expect(catalog.selected).toBeLessThan(catalog.layout.rowFirst[1] as number);
   });
 
-  it("I denetçiyi, Space Loupe'u açıp kapatır; Esc yalnızca Loupe'ta yutulur", async () => {
+  it("I bilgi panelini, Space Loupe'u açıp kapatır; Esc yalnızca Loupe veya seçimde yutulur", async () => {
     const { catalog } = await opened(50);
     expect(catalog.inspectorOpen).toBe(true);
     catalog.dispatch({ type: "inspector" });
@@ -105,11 +137,11 @@ describe("Catalog", () => {
     expect(catalog.targetRowHeight).toBe(ROW_HEIGHTS[0]);
   });
 
-  it("denetçi ayrıntısı seçimi izler", async () => {
+  it("bilgi paneli ayrıntısı seçimi izler", async () => {
     const { catalog } = await opened(30);
     catalog.select(4);
     await vi.waitFor(() => expect(catalog.detail?.id).toBe(catalog.items[4]?.id));
-    expect(catalog.detail?.aperture).toBe("f/2.8");
+    expect(catalog.detail?.device).toBeTruthy();
   });
 
   it("boş görünüm", async () => {

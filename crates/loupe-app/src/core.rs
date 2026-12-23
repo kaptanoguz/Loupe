@@ -19,14 +19,16 @@ use serde::Serialize;
 
 use crate::ai::{self, AiRuntime, AiStatusDto};
 use crate::cloud::{self, CloudSettingsDto, CloudTargetInput, EncryptionDto, Recovery, RecoveryDraftDto};
-use crate::culling::{self, CullRequest, CullResult};
+use crate::culling::{self, MediaPatchRequest, MediaPatchResult};
 use crate::full::{self, FullRes};
+use crate::immich::{self, DuplicateGroupDto, MemoryCardDto, PlacePinDto};
 use crate::import::{ImportRequest, ImportSessionDto, Imports, post_import_jobs};
 use crate::inspector::{self, InspectorDetail};
 use crate::library::{Libraries, LibraryDto};
 use crate::moments::{self, EventCard};
 use crate::network::{CloudTargetStatusDto, DeviceDto, LanStatusDto, Network, PairingQrDto};
 use crate::people::{self, FaceRef, PeopleDto};
+use crate::phone::{self, PhoneDto};
 use crate::search::{self, PaletteRequest, PaletteResult, RankCache};
 use crate::secrets::{FileSecretStore, LayeredSecretStore, SecretStore};
 use crate::timeline::{self, SmartAlbumDto, TimelineRequest, TimelineSlice, View};
@@ -60,14 +62,16 @@ pub struct StatusDto {
     pub ai: AiStatusDto,
     /// Süren "Kütüphaneyi Doğrula" sayısı.
     pub verifying: usize,
+    /// USB ile bağlı ve otomatik tanınan telefonlar (Android / iPhone).
+    pub phones: Vec<PhoneDto>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ViewCount {
-    /// `all` | `favorites` | `videos` | `events` | `people` | `places`
+    /// `all` | `favorites` | `videos` | `events` | `people` | `places` | `duplicates` | `archived` | `trash`
     pub key: &'static str,
-    /// Tümü/Favoriler: fotoğraf; Etkinlik/Kişi/Yer: grup sayısı.
+    /// Tümü/Favoriler: fotoğraf; Etkinlik/Kişi/Yer/Kopya: grup sayısı.
     pub count: u64,
 }
 
@@ -177,8 +181,6 @@ impl AppCore {
             watchers: Mutex::new(Vec::new()),
         });
         core.libraries.refresh()?;
-        // Disk çevrimdışıyken verilen puanların sidecar'ları.
-        culling::flush_dirty_sidecars(&core.libraries, &core.pool, 10_000)?;
         core.start_workers()?;
         // ffmpeg sonradan kurulduysa daha önce başarısız olan video işleri yeniden denenir.
         if core.cfg.workers.is_some() && loupe_media::video::available() {
@@ -462,17 +464,38 @@ impl AppCore {
         self.libraries.media_path(&m)?.ok_or_else(|| AppError::LibraryOffline("dosyanın diski bağlı değil".into()))
     }
 
-    /// Seçili fotoğrafları diskten siler: Çöp Kutusu'na taşır ve kataloğdan çıkarır.
-    pub fn trash_media(&self, ids: &[i64]) -> AppResult<crate::trash::TrashResultDto> {
-        self.trash_media_with(ids, &crate::trash::SystemTrash)
+    /// Seçili fotoğrafları uygulama içi Çöp Kutusu'na alır (`soft_deleted_at`).
+    pub fn trash_media(&self, ids: &[i64]) -> AppResult<u64> {
+        let out = crate::trash::soft_trash(&self.pool, ids)?;
+        self.ranks.clear();
+        Ok(out)
     }
 
-    pub fn trash_media_with(
+    /// Uygulama içi Çöp Kutusu'ndaki fotoğrafları zaman çizelgesine geri yükler.
+    pub fn restore_media(&self, ids: &[i64]) -> AppResult<u64> {
+        let out = crate::trash::restore(&self.pool, ids)?;
+        self.ranks.clear();
+        Ok(out)
+    }
+
+    /// Seçili fotoğrafları diskten (sistem Çöp Kutusu'na) kalıcı olarak siler ve katalogdan çıkarır.
+    pub fn purge_media(&self, ids: &[i64]) -> AppResult<crate::trash::TrashResultDto> {
+        self.purge_media_with(ids, &crate::trash::SystemTrash)
+    }
+
+    pub fn purge_media_with(
         &self,
         ids: &[i64],
         trasher: &dyn crate::trash::Trasher,
     ) -> AppResult<crate::trash::TrashResultDto> {
-        let out = crate::trash::trash_media(&self.pool, &self.libraries, trasher, ids)?;
+        let out = crate::trash::purge_media(&self.pool, &self.libraries, trasher, ids)?;
+        self.ranks.clear();
+        Ok(out)
+    }
+
+    /// Çöp Kutusu'ndaki tüm fotoğrafları kalıcı olarak boşaltır.
+    pub fn empty_trash(&self) -> AppResult<crate::trash::TrashResultDto> {
+        let out = crate::trash::empty_trash(&self.pool, &self.libraries, &crate::trash::SystemTrash)?;
         self.ranks.clear();
         Ok(out)
     }
@@ -480,7 +503,6 @@ impl AppCore {
     /// Diskleri yeniden yoklar (disk takıldı/çıkarıldı).
     pub fn refresh_libraries(self: &Arc<Self>) -> AppResult<Vec<LibraryDto>> {
         let libs = self.libraries.refresh()?;
-        culling::flush_dirty_sidecars(&self.libraries, &self.pool, 10_000)?;
         self.restart_watchers()?;
         Ok(libs)
     }
@@ -515,7 +537,6 @@ impl AppCore {
                 })?)
             });
             if matches!(scanned, Ok(false)) {
-                // Tarama arka planda; başlatılamazsa (disk az önce çıkarıldı) sonraki açılışta denenir.
                 let _ignored = self.imports.scan_reference(LibraryId(lib.id));
             }
         }
@@ -558,12 +579,32 @@ impl AppCore {
     }
 
     pub fn inspector_detail(&self, id: i64) -> AppResult<InspectorDetail> {
-        inspector::detail(&self.libraries, &self.pool, &self.thumbs, MediaId(id))
+        inspector::detail(&self.libraries, &self.pool, MediaId(id))
     }
 
-    pub fn set_rating_label_favorite(&self, req: &CullRequest) -> AppResult<Vec<CullResult>> {
+    /// Favori, arşiv veya açıklama alanlarını günceller (yan dosya yazımı yok).
+    pub fn update_media(&self, req: &MediaPatchRequest) -> AppResult<Vec<MediaPatchResult>> {
         self.ranks.clear();
-        culling::apply(&self.libraries, &self.pool, req)
+        culling::apply(&self.pool, req)
+    }
+
+    /// "Yıllar Önce Bugün" (Anılar).
+    pub fn memories(&self) -> AppResult<Vec<MemoryCardDto>> {
+        self.memories_at(loupe_core::now_ms())
+    }
+
+    pub fn memories_at(&self, now_utc_ms: i64) -> AppResult<Vec<MemoryCardDto>> {
+        immich::memories(&self.pool, now_utc_ms)
+    }
+
+    /// İnteraktif Harita ve Yerler kartları için konumlu yer iğneleri.
+    pub fn places(&self) -> AppResult<Vec<PlacePinDto>> {
+        immich::places(&self.pool)
+    }
+
+    /// Algısal özet (`phash`) ile tespit edilen yakın kopya / benzer fotoğraf grupları.
+    pub fn duplicates(&self) -> AppResult<Vec<DuplicateGroupDto>> {
+        immich::duplicates(&self.pool)
     }
 
     // ───────────────────────────── arama paleti ─────────────────────────────
@@ -902,10 +943,17 @@ impl AppCore {
             Ok((
                 q("SELECT count(*) FROM events WHERE media_count > 0")?,
                 q("SELECT count(*) FROM persons WHERE is_hidden = 0 AND face_count > 0")?,
-                q("SELECT count(DISTINCT location_id) FROM media_files
-                    WHERE location_id IS NOT NULL AND soft_deleted_at IS NULL")?,
+                q("SELECT count(*) FROM (
+                     SELECT location_id FROM media_files
+                      WHERE location_id IS NOT NULL AND soft_deleted_at IS NULL AND is_archived = 0
+                      GROUP BY location_id
+                     UNION ALL
+                     SELECT 1 FROM media_files
+                      WHERE location_id IS NULL AND gps_lat IS NOT NULL AND soft_deleted_at IS NULL AND is_archived = 0
+                      GROUP BY ROUND(gps_lat, 1), ROUND(gps_lon, 1))")?,
             ))
         })?;
+        let dup_groups = immich::duplicates(&self.pool).map(|g| g.len() as u64).unwrap_or(0);
         Ok(SidebarDto {
             libraries,
             views: vec![
@@ -915,6 +963,9 @@ impl AppCore {
                 ViewCount { key: "events", count: groups.0 },
                 ViewCount { key: "people", count: groups.1 },
                 ViewCount { key: "places", count: groups.2 },
+                ViewCount { key: "duplicates", count: dup_groups },
+                ViewCount { key: "archived", count: timeline::count(&self.pool, &View::Archived)? },
+                ViewCount { key: "trash", count: timeline::count(&self.pool, &View::Trash)? },
             ],
             smart_albums: timeline::smart_albums(&self.pool)?,
             albums: crate::albums::list(&self.pool)?,
@@ -941,6 +992,7 @@ impl AppCore {
             cloud: self.network.cloud_status()?,
             ai: self.ai_status()?,
             verifying: self.verifier.active(),
+            phones: phone::scan_mounted(),
         })
     }
 }

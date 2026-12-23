@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
     <meta name="referrer" content="no-referrer" />
-    <title>Loupe · Wi-Fi aktarım</title>
+    <title>Loupe · Telefon Aktarımı</title>
     <link rel="icon" href="/m/icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/m/app.css" />
     <script type="module" src="/m/app.js"></script>
@@ -27,13 +27,19 @@
       </section>
 
       <section id="view-ready" class="panel" hidden>
-        <label class="btn btn-primary pick">
-          <input id="files" type="file" multiple accept="image/*,video/*" />
-          Fotoğraf / Video Seç
-        </label>
+        <div class="pick-grid">
+          <label class="btn btn-primary pick">
+            <input id="files" type="file" multiple accept="image/*,video/*" />
+            Fotoğraf / Video Seç
+          </label>
+          <label class="btn pick">
+            <input id="folder" type="file" webkitdirectory multiple />
+            Klasör Gönder (DCIM)
+          </label>
+        </div>
         <p class="hint">
-          Seçtiğiniz dosyalar bu ağdaki masaüstüne doğrudan gider; internete çıkmaz. Daha önce aktarılanlar atlanır.
-          Aktarım sürerken ekranı açık tutun.
+          Seçtiğiniz fotoğraf ve videolar yerel Wi-Fi üzerinden doğrudan bilgisayarınıza gider; internete çıkmaz.
+          Daha önce gönderilenler içerikten tanınır ve otomatik atlanır.
         </p>
 
         <dl class="stats mono" aria-label="Aktarım">
@@ -60,7 +66,27 @@
         <ol id="list" class="list mono small" aria-label="Dosyalar"></ol>
       </section>
 
-      <details id="shortcut" class="panel" hidden>
+      <details id="android-tip" class="panel card" hidden>
+        <summary>Android: Kamera / Galeri klasörünü tek dokunuşla yedekle</summary>
+        <ol class="steps">
+          <li>
+            <p class="hint">
+              Yukarıdaki <b>Klasör Gönder (DCIM)</b> düğmesine dokunup telefonunuzdaki <b>DCIM</b> (veya <b>Camera</b>,
+              <b>Pictures</b>) klasörünü seçin. Gizli çöp ve küçük resim dosyaları otomatik elenir; yalnızca yeni
+              çekilen fotoğraflar ve videolar aktarılır.
+            </p>
+          </li>
+          <li>
+            <p class="hint">
+              Tarayıcı menüsünden <b>Ana ekrana ekle</b> derseniz bir sonraki seferde QR okutmadan tek dokunuşla
+              Loupe aktarım ekranını açabilirsiniz. USB kabloyla bağladığınızda da masaüstü uygulaması Android
+              telefonunuzu kendiliğinden tanır.
+            </p>
+          </li>
+        </ol>
+      </details>
+
+      <details id="shortcut" class="panel card" hidden>
         <summary>iPhone Kestirmesi: albümü tek dokunuşla gönder</summary>
         <ol class="steps">
           <li>

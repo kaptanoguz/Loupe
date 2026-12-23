@@ -245,7 +245,6 @@
       saved = s;
       recipe = s.recipe;
       catalog.applyEdit(s);
-      if (s.sidecar === "failed") catalog.error = t("edit.sidecarFailed");
       return s;
     } catch (e) {
       catalog.fail(e);
@@ -262,7 +261,7 @@
     }
     const s = await save();
     if (!s) return;
-    if (s.sidecar !== "failed") catalog.flash(s.revision > 0 ? t("edit.saved") : t("edit.reverted"));
+    catalog.flash(s.revision > 0 ? t("edit.saved") : t("edit.reverted"));
     close();
   }
 

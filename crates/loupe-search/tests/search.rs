@@ -200,9 +200,10 @@ fn library(n: usize, filler: usize) -> Lib {
     write_tx(&pool, |c| {
         for (m, faces, clip_vec, place, rating) in &work {
             let (lat, lon) = if *place == goreme { (38.6431, 34.8289) } else { (41.0082, 28.9784) };
+            let fav = i64::from(*rating >= 4);
             c.execute(
-                "UPDATE media_files SET location_id = ?2, gps_lat = ?3, gps_lon = ?4, rating = ?5 WHERE id = ?1",
-                params![m.0, place, lat, lon, rating],
+                "UPDATE media_files SET location_id = ?2, gps_lat = ?3, gps_lon = ?4, is_favorite = ?5 WHERE id = ?1",
+                params![m.0, place, lat, lon, fav],
             )?;
             let f = fc.insert_faces(c, *m, faces, model.detector, model.embedder)?;
             for id in f {
@@ -249,12 +250,12 @@ fn set(ids: &[MediaId]) -> BTreeSet<MediaId> {
 }
 
 #[test]
-fn goreme_with_ayse_rated_4_plus_closest_to_sunset_in_milliseconds() {
+fn goreme_with_ayse_favorites_closest_to_sunset_in_milliseconds() {
     let lib = library(120, 3000);
     let q = SearchQuery {
         persons: Some(PersonFilter { ids: vec![lib.ayse.0], mode: Match::All }),
         place: Some(PlaceFilter { locality: Some("göreme".into()), ..Default::default() }),
-        min_rating: Some(4),
+        favorite: Some(true),
         text: Some("gün batımı".into()),
         ..Default::default()
     };
@@ -310,20 +311,26 @@ fn person_modes_time_place_and_sorting() {
         ..Default::default()
     };
     assert_eq!(set(&lib.engine.search(&near).unwrap().ids()), lib.expect(|p| p.goreme));
-
-    // Puana göre sıralama.
-    let by_rating =
-        lib.engine.search(&SearchQuery { sort: SortMode::RatingDesc, limit: Some(5), ..Default::default() }).unwrap();
-    assert!(by_rating.ids().iter().all(|m| lib.photos[lib.ids.iter().position(|x| x == m).unwrap()].rating == 5));
 }
 
 #[test]
-fn text_only_uses_knn_and_keywords_match_place_and_person_names() {
+fn text_only_uses_knn_and_keywords_match_place_person_and_description() {
     let lib = library(60, 0);
     // Süzgeçsiz anlamsal: KNN yolu.
     let r =
         lib.engine.search(&SearchQuery { text: Some("orman".into()), limit: Some(5), ..Default::default() }).unwrap();
     assert!(r.ids().iter().all(|m| lib.photos[lib.ids.iter().position(|x| x == m).unwrap()].bg == FOREST));
+
+    // Açıklama (not) alanı da sözcük aramasında bulunur.
+    let noted = lib.ids[0];
+    lib.pool
+        .write(|c| {
+            c.execute("UPDATE media_files SET description = 'Doğum günü pastası' WHERE id = ?1", [noted.0])?;
+            Ok(())
+        })
+        .unwrap();
+    let desc_hit = lib.engine.search(&SearchQuery { text: Some("pastası".into()), ..Default::default() }).unwrap();
+    assert!(desc_hit.hits.iter().any(|h| h.media_id == noted && h.keyword_rank.is_some()));
 
     // Sözcük: "İSTANBUL" Türkçe küçük harfle yer adına, "ayşe" kişi adına eşleşir.
     let ist = lib
@@ -344,7 +351,7 @@ fn text_only_uses_knn_and_keywords_match_place_and_person_names() {
         .unwrap();
     assert!(!wide.hits.is_empty());
 
-    // Model yokken metin yalnızca adlarda aranır.
+    // Model yokken metin yalnızca adlarda ve açıklamalarda aranır.
     let kw_only = SearchEngine::keyword_only(lib.pool.clone());
     assert!(!kw_only.is_semantic());
     let r =
@@ -358,19 +365,19 @@ fn smart_album_stores_json_rules_and_runs_dynamically() {
     let lib = library(60, 0);
     let q = SearchQuery {
         place: Some(PlaceFilter { locality: Some("Göreme".into()), ..Default::default() }),
-        min_rating: Some(3),
+        favorite: Some(true),
         sort: SortMode::TakenDesc,
         ..Default::default()
     };
     let id = lib.pool.write(|c| Ok(albums::create(c, "Kapadokya favorileri", &q, true))).unwrap().unwrap();
     let before = lib.engine.run_smart_album(id).unwrap();
-    assert_eq!(set(&before.ids()), lib.expect(|p| p.goreme && p.rating >= 3));
+    assert_eq!(set(&before.ids()), lib.expect(|p| p.goreme && p.rating >= 4));
 
     // Dinamik: kütüphane değişince albüm de değişir.
     let first = before.ids()[0];
     lib.pool
         .write(|c| {
-            c.execute("UPDATE media_files SET rating = 0 WHERE id = ?1", [first.0])?;
+            c.execute("UPDATE media_files SET is_favorite = 0 WHERE id = ?1", [first.0])?;
             Ok(())
         })
         .unwrap();
@@ -390,8 +397,8 @@ fn smart_album_stores_json_rules_and_runs_dynamically() {
     assert_eq!(sort, "taken_desc");
 
     // Bilinmeyen alan, bilinmeyen sürüm ve geçersiz değer reddedilir.
-    assert!(matches!(albums::parse_rules(r#"{"min_rating":4,"sql":"DROP TABLE x"}"#, 1), Err(SearchError::Rules(_))));
+    assert!(matches!(albums::parse_rules(r#"{"favorite":true,"sql":"DROP TABLE x"}"#, 1), Err(SearchError::Rules(_))));
     assert!(matches!(albums::parse_rules("{}", 2), Err(SearchError::Invalid(_))));
-    assert!(matches!(albums::parse_rules(r#"{"min_rating":9}"#, 1), Err(SearchError::Invalid(_))));
+    assert!(matches!(albums::parse_rules(r#"{"persons":{"ids":[]}}"#, 1), Err(SearchError::Invalid(_))));
     assert!(matches!(lib.engine.run_smart_album(SmartAlbumId(999)), Err(SearchError::NotFound(999))));
 }

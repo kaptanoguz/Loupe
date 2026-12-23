@@ -33,8 +33,6 @@ impl From<MediaError> for JobError {
             MediaError::Decode { .. } => "DECODE",
             MediaError::Encode(_) => "ENCODE",
             MediaError::Unsupported { .. } => "UNSUPPORTED",
-            MediaError::NoEmbeddedPreview(_) => "NO_PREVIEW",
-            MediaError::Sidecar { .. } => "SIDECAR",
             MediaError::GeoData { .. } => "GEODATA",
             MediaError::InvalidCoordinate { .. } => "BAD_COORDINATE",
             MediaError::Tool { .. } => "TOOL",
@@ -161,7 +159,6 @@ impl MediaPipeline {
                 let bytes = std::fs::read(&cached).map_err(|e| JobError::transient("IO", e.to_string()))?;
                 let (width, height) = webp_dimensions(&bytes)?;
                 let kind = match m.file_type {
-                    MediaFileType::Raw | MediaFileType::Dng => SourceKind::EmbeddedPreview,
                     MediaFileType::Video => SourceKind::VideoFrame,
                     _ => SourceKind::Decode,
                 };

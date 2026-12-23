@@ -172,25 +172,6 @@ impl Recipe {
         }
         r
     }
-
-    /// `.loupe.json` içindeki `edits` dizisi (başka araçlar da okuyabilsin diye açık işlem listesi).
-    #[must_use]
-    pub fn to_sidecar(&self) -> Option<serde_json::Value> {
-        if self.is_identity() {
-            return None;
-        }
-        let ops: Vec<serde_json::Value> = self
-            .to_ops()
-            .into_iter()
-            .map(|(op, mut p)| {
-                if let Some(o) = p.as_object_mut() {
-                    o.insert("op".into(), op.into());
-                }
-                p
-            })
-            .collect();
-        Some(serde_json::json!({ "engine": ENGINE_VERSION, "ops": ops }))
-    }
 }
 
 fn round2(v: f32) -> f32 {
@@ -351,8 +332,7 @@ pub fn auto_tone(img: &RgbImage) -> AutoTone {
 }
 
 /// Dışa aktarma ve 1:1 için tam çözünürlüklü, yönü uygulanmış görüntü ve
-/// varsa ICC renk profili. `orientation` katalogdaki EXIF yönüdür (RAW
-/// önizlemeleri kendi EXIF'ini taşımaz). HEIC/AVIF/TIFF yalnızca `vips` ile.
+/// varsa ICC renk profili. `orientation` katalogdaki EXIF yönüdür. HEIC/AVIF/TIFF yalnızca `vips` ile.
 pub fn decode_full(
     path: &Path,
     file_type: MediaFileType,
@@ -361,12 +341,6 @@ pub fn decode_full(
     let bad = |e: image::ImageError| MediaError::Decode { path: path.to_path_buf(), reason: e.to_string() };
     let orient = orientation.and_then(Orientation::from_exif);
     match file_type {
-        MediaFileType::Raw | MediaFileType::Dng => {
-            let jpeg = crate::raw::extract_preview(path)?;
-            let mut img = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg).map_err(bad)?;
-            img.apply_orientation(orient.unwrap_or(Orientation::NoTransforms));
-            Ok((img.to_rgb8(), None))
-        }
         MediaFileType::Jpeg | MediaFileType::Png | MediaFileType::Webp => {
             let reader = ImageReader::open(path)
                 .map_err(MediaError::io("görüntü açma", path))?
@@ -604,8 +578,6 @@ mod tests {
             Recipe { crop: Some(Crop { x: 0.8, y: 0.0, w: 0.5, h: 1.0 }), ..Recipe::default() }.normalized().is_err()
         );
         assert!(Recipe { contrast: f32::NAN, ..Recipe::default() }.normalized().is_err());
-        assert_eq!(Recipe::default().to_sidecar(), None);
-        assert_eq!(r.to_sidecar().unwrap()["ops"][0]["op"], "rotate");
     }
 
     #[test]

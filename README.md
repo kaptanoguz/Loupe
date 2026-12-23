@@ -10,15 +10,15 @@ The interface is available in English and Turkish (Settings → language switch 
 
 ## Features
 
-- **Catalog in place or import.** Add existing folders as references, or import from a folder, a memory card or an iPhone over USB with copy, move or hard link. Files land in date-based folders you choose (`{yyyy}/{mm}/{dd}`, with an optional subfolder). Duplicates are recognized by content and skipped.
-- **Fast timeline.** Justified grid that stays smooth with 100,000+ photos; sort by date taken, date added, name, size or rating; group by day, month or year. RAW (CR2, NEF, ARW, DNG), HEIC, JPEG, PNG, WebP and video.
-- **People, events, places.** Offline face detection and clustering (SCRFD + ArcFace), automatic events from time and location, reverse geocoding without a network connection.
-- **Search by meaning.** Ctrl+K opens a palette that mixes natural language ("snow in the mountains", "kitchen") with filters such as `person:anna year:2024 rating:4 place:Dubai`. Save any search as a smart album.
-- **Simple, non-destructive editing.** Press E to rotate, straighten and crop (free or fixed ratios), and adjust brightness, contrast and temperature, or let one click do it. The original file is never touched: the edit lives in the catalog and in the `.loupe.json` sidecar, and "Revert to original" undoes it. Export the result as a full-resolution JPEG (EXIF and color profile kept), or open the original in Darktable or GIMP for anything more.
-- **Albums, favorites, slideshow.** Manual albums, favorites, ratings and color labels written to XMP sidecars, full-screen slideshow (S).
-- **Phone transfer without an app.** Scan a QR code and send photos from the phone's browser over your local network (TLS, resumable uploads, BLAKE3 verification). An iOS Shortcut can send whole albums.
-- **Encrypted backup.** End-to-end encryption with [age](https://age-encryption.org) to S3, Backblaze B2, Cloudflare R2, Wasabi, WebDAV or a local/NAS folder, with bandwidth limits and a recovery key.
-- **Bit-rot check.** "Verify Library" re-hashes every file and reports missing or corrupted ones.
+- **Catalog in place or import from Android & iPhone.** Add existing folders as references, or plug in an Android phone (MTP / PTP / USB storage) or iPhone (AFC) over USB — Loupe detects connected phones automatically and copies `DCIM` / `Pictures` into date-based folders (`{yyyy}/{mm}/{dd}`, with an optional subfolder). Content duplicates are recognized by BLAKE3 hash and skipped.
+- **Fast timeline with date scrubber.** Justified grid that stays smooth with 100,000+ photos, interactive right-edge year/month scrubber, hover multi-select checkboxes and floating selection bar; supports HEIC, JPEG, PNG, WebP, AVIF, GIF and in-app streaming video playback.
+- **Memories, Explore & Map.** "On This Day" (`Yıllar Önce Bugün`) memory cards, an Immich-style Explore (`Keşfet`) hub, offline face detection and clustering (SCRFD + ArcFace), automatic events, and an interactive offline World Map (`Yerler`).
+- **Similar photo finder, Archive & Trash.** Perceptual hash (`pHash`) duplicate/similar photo grouping with one-click "Keep Best", Archive (`Arşiv`) to hide items from the main timeline, and a two-stage in-app Trash (`Çöp Kutusu`) with one-click restore.
+- **Search by meaning & Personal Info.** Ctrl+K opens a palette that mixes natural language ("sunset on the beach") with filters (`person:ayse place:goreme year:2025 favorite:yes`). Personal Info panel for notes/descriptions, people in photo, albums, location and Light / Dark themes.
+- **Wi-Fi phone transfer without an app.** Scan a QR code and send photos, videos, or your entire Android `DCIM` folder from the phone's browser over your local network (TLS, resumable uploads, BLAKE3 verification), or send full albums via an iOS Shortcut.
+- **Encrypted backup & Bit-rot check.** End-to-end encryption with [age](https://age-encryption.org) to S3, Backblaze B2, Cloudflare R2, Wasabi, WebDAV or a local/NAS folder, plus "Verify Library" BLAKE3 integrity checks.
+
+![Ctrl+K search palette combining a person filter and a year, with result previews](docs/screenshots/search.jpg)
 
 ![Ctrl+K search palette combining a person filter and a year, with result previews](docs/screenshots/search.jpg)
 

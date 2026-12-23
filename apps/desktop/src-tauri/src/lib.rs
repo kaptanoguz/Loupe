@@ -13,10 +13,11 @@ use std::sync::Arc;
 
 use loupe_app::{
     AiStatusDto, AppConfig, AppCore, AppError, AppResult, AutoTone, CloudSettingsDto, CloudTargetInput,
-    CloudTargetStatusDto, CullRequest, CullResult, DeviceDto, EditRecipe, EditStateDto, EncryptionDto, EventCard,
-    ExportDto, ExternalEditorDto, FaceRef, GeoDataDto, ImportRequest, ImportSessionDto, InspectorDetail, LibraryDto,
-    ModelsDto, PairingQrDto, PaletteRequest, PaletteResult, PeopleDto, PlacePin, RecoveryDraftDto, SidebarDto,
-    SmartAlbumDto, StatusDto, TimelineRequest, TimelineSlice, VerifyRunDto,
+    CloudTargetStatusDto, DeviceDto, DuplicateGroupDto, EditRecipe, EditStateDto, EncryptionDto, EventCard, ExportDto,
+    ExternalEditorDto, FaceRef, GeoDataDto, ImportRequest, ImportSessionDto, InspectorDetail, LibraryDto,
+    MediaPatchRequest, MediaPatchResult, MemoryCardDto, ModelsDto, PairingQrDto, PaletteRequest, PaletteResult,
+    PeopleDto, PhoneDto, PlacePin, PlacePinDto, RecoveryDraftDto, SidebarDto, SmartAlbumDto, StatusDto,
+    TimelineRequest, TimelineSlice, VerifyRunDto,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, Runtime, State};
@@ -51,7 +52,6 @@ fn start_network(core: Arc<AppCore>) {
         let discovery: Option<Arc<dyn loupe_lan::Discovery>> =
             loupe_lan::discovery::MdnsDiscovery::new(&hostname()).ok().map(|d| Arc::new(d) as _);
         let bind: SocketAddr = LAN_BIND.parse().unwrap_or(SocketAddr::from(([0, 0, 0, 0], 0)));
-        // Hata durum çubuğunda görünür (`lan.state = error`); uygulama çalışmaya devam eder.
         let _status = core.start_network(bind, discovery).await;
     });
 }
@@ -120,10 +120,10 @@ async fn pick_import_source<R: Runtime>(app: tauri::AppHandle<R>) -> Cmd<Option<
     Ok(pick_folder(&app, "İçe aktarılacak klasör").await?.map(|p| p.display().to_string()))
 }
 
-/// Kabloyla bağlı iPhone'ların DCIM klasörleri (gerekirse bağlar; birkaç saniye sürebilir).
+/// Kabloyla bağlı Android (MTP/PTP/USB) ve iPhone (AFC) telefonlarını bulur; gerekirse otomatik bağlar.
 #[tauri::command]
-async fn find_iphone() -> Cmd<Vec<loupe_app::iphone::IphoneDto>> {
-    Ok(tauri::async_runtime::spawn_blocking(loupe_app::iphone::find).await.unwrap_or_default())
+async fn find_phones() -> Cmd<Vec<PhoneDto>> {
+    Ok(tauri::async_runtime::spawn_blocking(loupe_app::phone::find).await.unwrap_or_default())
 }
 
 /// Klasörü Loupe'den kaldırır (dosyalar diskte kalır). Kaldırılan kayıt sayısını döner.
@@ -215,10 +215,28 @@ async fn open_in_editor(state: State<'_, Desktop>, id: i64, editor: String) -> C
     blocking(&state, move |c| c.open_in_editor(id, &editor)).await
 }
 
-/// Seçili fotoğrafları Çöp Kutusu'na taşır (arayüz önce onay ister).
+/// Seçili fotoğrafları uygulama içi Çöp Kutusu'na taşır (`soft_deleted_at`).
 #[tauri::command]
-async fn trash_media(state: State<'_, Desktop>, ids: Vec<i64>) -> Cmd<loupe_app::trash::TrashResultDto> {
+async fn trash_media(state: State<'_, Desktop>, ids: Vec<i64>) -> Cmd<u64> {
     blocking(&state, move |c| c.trash_media(&ids)).await
+}
+
+/// Uygulama içi Çöp Kutusu'ndaki fotoğrafları zaman çizelgesine geri yükler.
+#[tauri::command]
+async fn restore_media(state: State<'_, Desktop>, ids: Vec<i64>) -> Cmd<u64> {
+    blocking(&state, move |c| c.restore_media(&ids)).await
+}
+
+/// Seçili fotoğrafları diskten kalıcı olarak siler (sistem Çöp Kutusu'na taşır ve katalogdan çıkarır).
+#[tauri::command]
+async fn purge_media(state: State<'_, Desktop>, ids: Vec<i64>) -> Cmd<loupe_app::trash::TrashResultDto> {
+    blocking(&state, move |c| c.purge_media(&ids)).await
+}
+
+/// Çöp Kutusu'ndaki tüm fotoğrafları kalıcı olarak boşaltır.
+#[tauri::command]
+async fn empty_trash(state: State<'_, Desktop>) -> Cmd<loupe_app::trash::TrashResultDto> {
+    blocking(&state, |c| c.empty_trash()).await
 }
 
 #[tauri::command]
@@ -267,8 +285,23 @@ async fn get_media_inspector_detail(state: State<'_, Desktop>, id: i64) -> Cmd<I
 }
 
 #[tauri::command]
-async fn set_rating_label_favorite(state: State<'_, Desktop>, req: CullRequest) -> Cmd<Vec<CullResult>> {
-    blocking(&state, move |c| c.set_rating_label_favorite(&req)).await
+async fn update_media(state: State<'_, Desktop>, req: MediaPatchRequest) -> Cmd<Vec<MediaPatchResult>> {
+    blocking(&state, move |c| c.update_media(&req)).await
+}
+
+#[tauri::command]
+async fn list_memories(state: State<'_, Desktop>) -> Cmd<Vec<MemoryCardDto>> {
+    blocking(&state, |c| c.memories()).await
+}
+
+#[tauri::command]
+async fn list_places(state: State<'_, Desktop>) -> Cmd<Vec<PlacePinDto>> {
+    blocking(&state, |c| c.places()).await
+}
+
+#[tauri::command]
+async fn list_duplicates(state: State<'_, Desktop>) -> Cmd<Vec<DuplicateGroupDto>> {
+    blocking(&state, |c| c.duplicates()).await
 }
 
 #[tauri::command]
@@ -615,12 +648,15 @@ pub fn wire<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         .invoke_handler(tauri::generate_handler![
             pick_or_add_library_root,
             pick_import_source,
-            find_iphone,
+            find_phones,
             remove_library,
             update_library,
             open_media,
             reveal_media,
             trash_media,
+            restore_media,
+            purge_media,
+            empty_trash,
             get_edit,
             save_edit,
             revert_edit,
@@ -637,7 +673,10 @@ pub fn wire<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             get_timeline_slice,
             prioritize_viewport,
             get_media_inspector_detail,
-            set_rating_label_favorite,
+            update_media,
+            list_memories,
+            list_places,
+            list_duplicates,
             get_sidebar,
             get_status,
             search_palette,

@@ -2,7 +2,20 @@
   import { locale, t } from "../i18n";
 
   /** Paletten çalıştırılan uygulama komutları (App yürütür). */
-  export type CommandId = "verify" | "wifi" | "iphone" | "cloud" | "settings" | "people" | "events" | "ai-pause" | "slideshow" | "edit";
+  export type CommandId =
+    | "explore"
+    | "duplicates"
+    | "phone"
+    | "wifi"
+    | "theme"
+    | "verify"
+    | "cloud"
+    | "settings"
+    | "people"
+    | "events"
+    | "ai-pause"
+    | "slideshow"
+    | "edit";
 
   export interface PaletteCommand {
     id: CommandId;
@@ -10,16 +23,13 @@
     hint: string;
   }
 
-  /** Yazılan girdiyle komut eşleşmesi: her sözcük etikette ya da ipucunda geçmeli. */
   export function matchCommand(cmd: PaletteCommand, input: string): boolean {
     const words = input.toLocaleLowerCase(locale()).split(/\s+/).filter(Boolean);
     const hay = `${cmd.label} ${cmd.hint}`.toLocaleLowerCase(locale());
     return words.every((w) => hay.includes(w));
   }
 
-  /** Arama yazılırken girdinin bu süre durulması beklenir (ms). */
   export const SEARCH_DEBOUNCE_MS = 120;
-  /** Önizlemede gösterilen sonuç sayısı. */
   export const PREVIEW = 12;
 </script>
 
@@ -28,6 +38,7 @@
   import CornerDownLeft from "@lucide/svelte/icons/corner-down-left";
   import Save from "@lucide/svelte/icons/save";
   import { onDestroy, onMount, tick } from "svelte";
+  import { fade, scale } from "svelte/transition";
 
   import type { ChipKind, PaletteResult, Suggestion } from "../api/types";
   import { count } from "../format";
@@ -45,12 +56,11 @@
     person: t("chip.person"),
     place: t("chip.place"),
     event: t("chip.event"),
-    rating: t("chip.rating"),
-    color: t("chip.color"),
     camera: t("chip.camera"),
-    lens: t("chip.lens"),
     year: t("chip.year"),
     favorite: t("chip.favorite"),
+    archived: t("chip.archived"),
+    video: t("chip.video"),
   };
 
   type Entry =
@@ -109,7 +119,6 @@
     catalog.overlay = null;
   }
 
-  /** Son belirteci önerinin metniyle değiştirir. */
   function accept(s: Suggestion): void {
     const m = /(?:[^\s"]+:"[^"]*"?|\S+)$/.exec(input);
     const head = m && !input.endsWith(" ") ? input.slice(0, m.index) : input;
@@ -225,11 +234,22 @@
   }
 </script>
 
-<div class="scrim fixed inset-0 z-30 flex items-start justify-center" role="presentation" onmousedown={onscrim}>
-  <div class="palette flex max-h-[70vh] flex-col overflow-hidden" role="dialog" aria-label={t("sidebar.palette")} aria-modal="true">
+<div
+  class="scrim fixed inset-0 z-30 flex items-start justify-center"
+  role="presentation"
+  onmousedown={onscrim}
+  transition:fade={{ duration: 140 }}
+>
+  <div
+    class="palette flex max-h-[70vh] flex-col overflow-hidden"
+    role="dialog"
+    aria-label={t("sidebar.palette")}
+    aria-modal="true"
+    transition:scale={{ start: 0.97, duration: 150 }}
+  >
     {#if saving}
-      <div class="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
-        <Save size={14} strokeWidth={1.5} class="text-ink-3" />
+      <div class="flex h-12 shrink-0 items-center gap-2.5 border-b border-line px-4">
+        <Save size={15} strokeWidth={1.75} class="text-ink-3" />
         <input
           bind:this={nameField}
           bind:value={albumName}
@@ -240,12 +260,12 @@
         />
         <button class="btn btn-primary" onclick={save} disabled={!albumName.trim()}>{t("common.save")}</button>
       </div>
-      <p class="px-3 py-2 text-xs text-ink-3">
+      <p class="px-4 py-2.5 text-xs text-ink-3">
         {t("pal.saveHint")}
       </p>
     {:else}
-      <div class="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
-        <CommandIcon size={14} strokeWidth={1.5} class="text-ink-3" />
+      <div class="flex h-12 shrink-0 items-center gap-2.5 border-b border-line px-4">
+        <CommandIcon size={15} strokeWidth={1.75} class="text-ink-3" />
         <input
           bind:this={field}
           bind:value={input}
@@ -264,11 +284,11 @@
       </div>
 
       {#if result && result.chips.length > 0}
-        <div class="flex flex-wrap gap-1 border-b border-line px-3 py-2" aria-label={t("pal.filters")}>
+        <div class="flex flex-wrap gap-1.5 border-b border-line px-4 py-2" aria-label={t("pal.filters")}>
           {#each result.chips as chip, i (i)}
             <span
-              class="data inline-flex h-5 items-center gap-1 rounded-xs border px-1.5 text-2xs {chip.ok
-                ? 'border-line-strong text-ink'
+              class="data inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-2xs {chip.ok
+                ? 'border-line-strong bg-raised text-ink'
                 : 'border-amber text-amber'}"
               title={chip.error ?? chip.raw}
             >
@@ -279,18 +299,18 @@
       {/if}
 
       {#if searchable && result}
-        <div class="border-b border-line px-3 py-2">
+        <div class="border-b border-line px-4 py-2.5">
           <div class="data mb-2 flex justify-between text-2xs text-ink-3">
             <span>{t("pal.results", { n: count(result.total) })}</span>
             <span>{result.text ? (result.semantic ? t("pal.semantic") : t("pal.wordOnly")) : t("pal.filter")} · {result.elapsedMs} ms</span>
           </div>
           {#if result.items.length > 0}
-            <div class="flex h-14 gap-px overflow-hidden">
+            <div class="flex h-14 gap-1 overflow-hidden">
               {#each result.items as it (it.id)}
                 <img
                   src={catalog.backend.thumbUrl("sm", it.hash)}
                   alt=""
-                  class="h-14 shrink-0 bg-surface object-cover"
+                  class="h-14 shrink-0 rounded-md bg-raised object-cover"
                   style:width="{Math.round(56 * Math.min(Math.max(it.aspect, 0.5), 2))}px"
                   loading="lazy"
                 />
@@ -302,11 +322,13 @@
         </div>
       {/if}
 
-      <ul id="palette-list" class="min-h-0 flex-1 overflow-y-auto py-1" role="listbox" aria-label={t("pal.options")}>
+      <ul id="palette-list" class="min-h-0 flex-1 overflow-y-auto p-1.5" role="listbox" aria-label={t("pal.options")}>
         {#each entries as e, i (i)}
           <li role="option" aria-selected={i === active}>
             <button
-              class="flex h-8 w-full items-center gap-2 px-3 text-left text-sm {i === active ? 'bg-line text-ink' : 'text-ink-2'}"
+              class="flex h-8 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm transition-colors {i === active
+                ? 'bg-accent-soft text-ink'
+                : 'text-ink-2'}"
               onmousemove={() => (active = i)}
               onclick={() => execute(e)}
             >
@@ -327,7 +349,7 @@
                 <span class="flex-1 truncate">{e.cmd.label}</span>
                 <span class="truncate text-xs text-ink-3">{e.cmd.hint}</span>
               {/if}
-              {#if i === active}<CornerDownLeft size={12} strokeWidth={1.5} class="shrink-0 text-ink-3" />{/if}
+              {#if i === active}<CornerDownLeft size={12} strokeWidth={1.75} class="shrink-0 text-accent" />{/if}
             </button>
           </li>
         {:else}
@@ -335,7 +357,7 @@
         {/each}
       </ul>
 
-      <div class="data flex h-6 shrink-0 items-center gap-3 border-t border-line px-3 text-2xs text-ink-3">
+      <div class="data flex h-7 shrink-0 items-center gap-3 border-t border-line px-4 text-2xs text-ink-3">
         <span>{t("pal.keySelect")}</span><span>{t("pal.keyRun")}</span><span>{t("pal.keyTab")}</span><span>{t("pal.keyEsc")}</span>
         {#if result?.semantic === false && result.text}
           <span class="ml-auto text-amber">{t("pal.noClip")}</span>

@@ -16,7 +16,7 @@
     const d = catalog.detail;
     const pos = `${count(catalog.selected + 1)}/${count(catalog.total)}`;
     if (!d || d.id !== catalog.selectedItem?.id) return pos;
-    return [pos, d.fileName, d.aperture, d.exposure, d.iso ? `ISO ${d.iso}` : null].filter(Boolean).join("  ");
+    return [pos, d.fileName, d.device, d.place?.locality].filter(Boolean).join("  ");
   });
   const lan = $derived.by(() => {
     if (!st) return null;
@@ -55,12 +55,12 @@
   <span class={st && st.librariesOffline > 0 ? "text-ink-3" : ""}>
     {t("status.diskFree", { size: bytes(st?.freeBytes) })}{st && st.librariesOffline > 0 ? t("status.offline", { n: st.librariesOffline }) : ""}
   </span>
-  {#if st && st.importsActive > 0}<span class="text-amber">{t("status.imports", { n: st.importsActive })}</span>{/if}
+  {#if st && st.importsActive > 0}<span class="text-accent">{t("status.imports", { n: st.importsActive })}</span>{/if}
   {#if lan}<span class={st && st.lan.activeUploads > 0 ? "text-ink" : ""}>{lan}</span>{/if}
   {#if uploading.length > 0}
     <span>{t("status.cloud")} ↑{count(uploading.reduce((n, c) => n + c.pending, 0))}</span>
   {/if}
-  {#if st && st.verifying > 0}<span class="text-amber">{t("status.verifying")}</span>{/if}
+  {#if st && st.verifying > 0}<span class="text-accent">{t("status.verifying")}</span>{/if}
   {#if ai}
     <button
       class={ai.warn ? "text-amber" : ""}

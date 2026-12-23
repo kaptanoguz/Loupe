@@ -154,9 +154,11 @@ impl SearchEngine {
                     std::collections::HashSet::new()
                 } else {
                     let marks = vec!["?"; near.len()].join(",");
-                    c.prepare(&format!("SELECT id FROM media_files WHERE soft_deleted_at IS NULL AND id IN ({marks})"))?
-                        .query_map(params_from_iter(near.iter().map(|(m, _)| m.0)), |r| r.get(0))?
-                        .collect::<Result<_, _>>()?
+                    c.prepare(&format!(
+                        "SELECT id FROM media_files WHERE soft_deleted_at IS NULL AND is_archived = 0 AND id IN ({marks})"
+                    ))?
+                    .query_map(params_from_iter(near.iter().map(|(m, _)| m.0)), |r| r.get(0))?
+                    .collect::<Result<_, _>>()?
                 };
                 let near: Vec<_> = near.into_iter().filter(|(m, _)| alive.contains(&m.0)).collect();
                 let n = near.len();

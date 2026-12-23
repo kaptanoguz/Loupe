@@ -1,5 +1,5 @@
-//! Uzantıdan dosya türü, RAW biçimi ve MIME. İçerik koklama `loupe-meta`'da
-//! yapılacak; burada yalnızca import sırasında satır yazmaya yetecek kadarı var.
+//! Uzantıdan dosya türü ve MIME. Yalnızca son kullanıcı fotoğraf ve video
+//! biçimleri kabul edilir; profesyonel kamera RAW dosyaları yok sayılır.
 
 use std::path::Path;
 
@@ -8,7 +8,6 @@ use crate::MediaFileType;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileKind {
     pub file_type: MediaFileType,
-    /// `file_type = raw` ise zorunlu (şemadaki CHECK).
     pub raw_format: Option<&'static str>,
     pub mime: &'static str,
 }
@@ -27,26 +26,6 @@ impl FileKind {
     }
 }
 
-const RAW: &[(&str, &str)] = &[
-    ("nef", "NEF"),
-    ("nrw", "NRW"),
-    ("cr2", "CR2"),
-    ("cr3", "CR3"),
-    ("crw", "CRW"),
-    ("arw", "ARW"),
-    ("srf", "SRF"),
-    ("sr2", "SR2"),
-    ("raf", "RAF"),
-    ("orf", "ORF"),
-    ("rw2", "RW2"),
-    ("pef", "PEF"),
-    ("srw", "SRW"),
-    ("x3f", "X3F"),
-    ("3fr", "3FR"),
-    ("iiq", "IIQ"),
-    ("rwl", "RWL"),
-];
-
 #[must_use]
 pub fn classify(path: &Path) -> FileKind {
     let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
@@ -59,7 +38,6 @@ pub fn classify(path: &Path) -> FileKind {
         "tif" | "tiff" => simple(MediaFileType::Tiff, "image/tiff"),
         "webp" => simple(MediaFileType::Webp, "image/webp"),
         "jxl" => simple(MediaFileType::Jxl, "image/jxl"),
-        "dng" => simple(MediaFileType::Dng, "image/x-adobe-dng"),
         "mp4" | "m4v" => simple(MediaFileType::Video, "video/mp4"),
         "mov" => simple(MediaFileType::Video, "video/quicktime"),
         "mkv" => simple(MediaFileType::Video, "video/x-matroska"),
@@ -67,10 +45,7 @@ pub fn classify(path: &Path) -> FileKind {
         "avi" => simple(MediaFileType::Video, "video/x-msvideo"),
         "mts" | "m2ts" => simple(MediaFileType::Video, "video/mp2t"),
         "3gp" => simple(MediaFileType::Video, "video/3gpp"),
-        other => match RAW.iter().find(|(e, _)| *e == other) {
-            Some((_, fmt)) => FileKind { file_type: MediaFileType::Raw, raw_format: Some(fmt), mime: "image/x-raw" },
-            None => simple(MediaFileType::Other, "application/octet-stream"),
-        },
+        _ => simple(MediaFileType::Other, "application/octet-stream"),
     }
 }
 
@@ -79,10 +54,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn known_types() {
+    fn known_types_and_raw_ignored() {
         assert_eq!(classify(Path::new("a/B.JPG")).file_type, MediaFileType::Jpeg);
-        let nef = classify(Path::new("DSC_0412.NEF"));
-        assert_eq!((nef.file_type, nef.raw_format), (MediaFileType::Raw, Some("NEF")));
+        assert_eq!(classify(Path::new("IMG_001.HEIC")).file_type, MediaFileType::Heic);
+        assert_eq!(classify(Path::new("VID_001.MP4")).file_type, MediaFileType::Video);
+        // RAW ve DNG biçimleri desteklenmez; içe aktarılmaz.
+        for raw in ["DSC_0412.NEF", "IMG_001.CR2", "IMG_002.CR3", "A7.ARW", "PRO.DNG", "FUJI.RAF"] {
+            let k = classify(Path::new(raw));
+            assert_eq!(k.file_type, MediaFileType::Other, "{raw}");
+            assert!(!k.is_media(), "{raw}");
+        }
         assert_eq!(classify(Path::new("x.txt")).file_type, MediaFileType::Other);
         assert_eq!(classify(Path::new("noext")).file_type, MediaFileType::Other);
     }

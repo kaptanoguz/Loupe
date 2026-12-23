@@ -10,6 +10,11 @@ import { parseMbps } from "./lib/components/settings/CloudSettings.svelte";
 import { LayoutEngine } from "./lib/layout/engine";
 
 beforeAll(() => {
+  Element.prototype.animate ??= function (this: Element) {
+    const a = { onfinish: null as (() => void) | null, cancel: () => {}, finished: Promise.resolve(), currentTime: 0 };
+    queueMicrotask(() => a.onfinish?.());
+    return a as unknown as Animation;
+  };
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1200 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   vi.stubGlobal(
@@ -78,11 +83,8 @@ describe("komut paleti", () => {
     await ready(container);
     await fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     const dialog = screen.getByRole("dialog", { name: "Komut paleti" });
-    // Düz yüzey: gölge/blur sınıfı yok.
     expect(dialog.className).toContain("palette");
-    expect(dialog.className).not.toMatch(/shadow|blur/);
     const input = within(dialog).getByRole("combobox");
-    // Boş girdide hızlı komutlar listelenir.
     await waitFor(() => expect(within(dialog).getByText("Kütüphaneyi Doğrula (Bit-Rot)")).toBeTruthy());
     expect(within(dialog).getByText("Wi-Fi Telefon Eşleştir")).toBeTruthy();
     expect(within(dialog).getByText("Bulut Senkronizasyonunu Başlat")).toBeTruthy();
@@ -116,8 +118,8 @@ describe("komut paleti", () => {
     await ready(container);
     await fireEvent.keyDown(window, { key: "K", metaKey: true });
     const dialog = screen.getByRole("dialog", { name: "Komut paleti" });
-    await fireEvent.input(within(dialog).getByRole("combobox"), { target: { value: "rating:9 " } });
-    await waitFor(() => expect(within(dialog).getByText(/1–5 arası/)).toBeTruthy());
+    await fireEvent.input(within(dialog).getByRole("combobox"), { target: { value: "year:99 " } });
+    await waitFor(() => expect(within(dialog).getByText(/1900–2100/)).toBeTruthy());
     expect(within(dialog).queryByText("Tüm sonuçları ızgarada aç")).toBeNull();
     await fireEvent.keyDown(within(dialog).getByRole("combobox"), { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Komut paleti" })).toBeNull();
@@ -174,18 +176,15 @@ describe("Wi-Fi eşleştirme", () => {
 });
 
 describe("Kişiler", () => {
-  it("kapaklar 2px kare/portre; isimsiz küme adlandırılır, iki kişi birleştirilir", async () => {
+  it("yuvarlak kişi avatarları; isimsiz küme adlandırılır, iki kişi birleştirilir", async () => {
     const { container } = setup();
     await ready(container);
     const nav = screen.getByRole("navigation", { name: "Kenar çubuğu" });
     await fireEvent.click(within(nav).getByText("Kişiler"));
     const page = screen.getByRole("region", { name: "Kişiler" });
     await waitFor(() => expect(within(page).getByText("Ayşe Yılmaz")).toBeTruthy());
-    expect(container.querySelectorAll("circle").length).toBe(0);
-    expect(container.innerHTML).not.toMatch(/rounded-(full|md|lg|xl)/);
-    expect(page.querySelector(".rounded-xs")).toBeTruthy();
+    expect(page.querySelector(".rounded-full")).toBeTruthy();
 
-    // İsimsiz kümeyi seç ve adlandır.
     const unnamed = within(page).getAllByText("İsimsiz", { selector: "button span" })[0] as HTMLElement;
     await fireEvent.click(unnamed.closest("button") as HTMLElement);
     const panel = screen.getByRole("complementary", { name: "Kişi ayrıntısı" });
@@ -194,7 +193,6 @@ describe("Kişiler", () => {
     await fireEvent.keyDown(name, { key: "Enter" });
     await waitFor(() => expect(within(page).getAllByText("Zeynep").length).toBeGreaterThan(0));
 
-    // Ctrl+tıklama ile iki kişi seç, birleştir.
     const ayse = within(page).getByText("Ayşe Yılmaz").closest("button") as HTMLElement;
     const mehmet = within(page).getByText("Mehmet Kaya").closest("button") as HTMLElement;
     await fireEvent.click(ayse);
@@ -249,7 +247,7 @@ describe("Etkinlikler", () => {
   });
 });
 
-describe("Ayarlar", () => {
+describe("Ayarlar ve Telefon (Android & iPhone)", () => {
   it("kurtarma anahtarı: oluştur, göster, üç grubu geri yaz, kur, doğrula", async () => {
     const { container, backend } = setup();
     await ready(container);
@@ -297,7 +295,6 @@ describe("Ayarlar", () => {
     await waitFor(() => expect(update).toHaveBeenCalledWith(1, { layoutTemplate: "Arşiv/{yyyy}/{mm}" }));
     await fireEvent.click(within(lib).getByRole("button", { name: "Taşı" }));
     await waitFor(() => expect(update).toHaveBeenCalledWith(1, { defaultImportMode: "move" }));
-    // Bağlı olmayan referans kütüphane birincil yapılamaz.
     const ref = within(dialog).getByRole("article", { name: "Arşiv 2019" });
     expect(within(ref).queryByRole("button", { name: "Birincil yap" })).toBeNull();
   });
@@ -319,14 +316,63 @@ describe("Ayarlar", () => {
     await waitFor(() =>
       expect(start).toHaveBeenCalledWith({ libraryId: 1, source: "/media/kart/DCIM", mode: "move", layout: "Kart/{yyyy}" }),
     );
+    localStorage.removeItem("loupe.import.sub");
+  });
+
+  it("Android telefon otomatik tanınır; DCIM ve Pictures klasörleri arasında geçiş yapar ve kopyalar", async () => {
+    const backend = new MockBackend(40);
+    backend.phones = [
+      {
+        id: "mtp:Samsung_Galaxy_S24",
+        kind: "android",
+        name: "Samsung Galaxy S24",
+        dcim: "/run/user/1000/gvfs/mtp:host=Samsung/Dahili depolama/DCIM",
+        folders: [
+          { label: "DCIM", path: "/run/user/1000/gvfs/mtp:host=Samsung/Dahili depolama/DCIM" },
+          { label: "Pictures", path: "/run/user/1000/gvfs/mtp:host=Samsung/Dahili depolama/Pictures" },
+        ],
+      },
+    ];
+    const start = vi.spyOn(backend, "startImport");
+    const { container } = render(App, { backend, engine: new LayoutEngine(false) });
+    await ready(container);
+
+    const phoneBtn = await screen.findByRole("button", { name: /Samsung Galaxy S24 · Aktar/ });
+    await fireEvent.click(phoneBtn);
+    const dialog = await screen.findByRole("dialog", { name: "İçe aktar" });
+    expect(within(dialog).getByText("Samsung Galaxy S24 telefonundan içe aktar")).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "Taşı" })).toBeNull();
+    expect(within(dialog).getByLabelText("Örnek hedef yol").textContent).toBe(
+      "/home/oguz/Resimler/Loupe/Android/2025/08/14/PXL_20250814.JPG",
+    );
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Pictures" }));
+    await fireEvent.click(within(dialog).getByRole("button", { name: "İçe aktar" }));
+    await waitFor(() =>
+      expect(start).toHaveBeenCalledWith(
+        expect.objectContaining({
+          mode: "copy",
+          source: "/run/user/1000/gvfs/mtp:host=Samsung/Dahili depolama/Pictures",
+          layout: "Android/{yyyy}/{mm}/{dd}",
+        }),
+      ),
+    );
+    localStorage.removeItem("loupe.import.sub");
   });
 
   it("iPhone aktarımı alt klasör önerir ve yalnızca kopyalar", async () => {
     const { container, backend } = setup();
-    vi.spyOn(backend, "findIphone").mockResolvedValue([{ udid: "0000-ABC", dcim: "/run/user/1000/gvfs/afc:host=0000-ABC/DCIM" }]);
+    vi.spyOn(backend, "findPhones").mockResolvedValue([
+      {
+        id: "afc:0000-ABC",
+        kind: "iphone",
+        name: "iPhone",
+        dcim: "/run/user/1000/gvfs/afc:host=0000-ABC/DCIM",
+        folders: [{ label: "DCIM", path: "/run/user/1000/gvfs/afc:host=0000-ABC/DCIM" }],
+      },
+    ]);
     const start = vi.spyOn(backend, "startImport");
     await ready(container);
-    await fireEvent.click(screen.getByRole("button", { name: /iPhone'dan İçe Aktar/ }));
+    await fireEvent.click(screen.getByRole("button", { name: /Telefondan İçe Aktar/ }));
     const dialog = await screen.findByRole("dialog", { name: "İçe aktar" });
     expect(within(dialog).queryByRole("button", { name: "Taşı" })).toBeNull();
     expect(within(dialog).getByLabelText("Örnek hedef yol").textContent).toBe(
@@ -334,6 +380,7 @@ describe("Ayarlar", () => {
     );
     await fireEvent.click(within(dialog).getByRole("button", { name: "İçe aktar" }));
     await waitFor(() => expect(start).toHaveBeenCalledWith(expect.objectContaining({ mode: "copy", layout: "iPhone/{yyyy}/{mm}/{dd}" })));
+    localStorage.removeItem("loupe.import.sub");
   });
 
   it("bulut: sağlayıcıya göre alanlar, MB/s sınırı ve şifreli varsayılan", async () => {

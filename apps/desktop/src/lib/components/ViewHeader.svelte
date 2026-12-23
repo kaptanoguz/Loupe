@@ -1,5 +1,6 @@
 <script lang="ts">
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
+  import Info from "@lucide/svelte/icons/info";
   import LayoutGrid from "@lucide/svelte/icons/layout-grid";
   import MapIcon from "@lucide/svelte/icons/map";
   import Pencil from "@lucide/svelte/icons/pencil";
@@ -27,8 +28,7 @@
   const album = $derived(
     view.kind === "smart_album" ? catalog.sidebar?.smartAlbums.find((a) => a.id === view.id) : undefined,
   );
-  /** Kenar çubuğundan açılan kök görünümler: geri düğmesi yok. */
-  const root = $derived(["all", "favorites", "videos", "places", "library", "album"].includes(view.kind));
+  const root = $derived(["all", "favorites", "videos", "archived", "trash", "library", "album"].includes(view.kind));
   const rootTitle = $derived.by(() => {
     switch (view.kind) {
       case "all":
@@ -37,8 +37,10 @@
         return t("view.favorites");
       case "videos":
         return t("view.videos");
-      case "places":
-        return t("view.places");
+      case "archived":
+        return t("view.archived");
+      case "trash":
+        return t("view.trash");
       case "library":
         return catalog.sidebar?.libraries.find((l) => l.id === view.id)?.name ?? t("sidebar.folder");
       case "album":
@@ -107,7 +109,6 @@
     }
   }
 
-  /** Elle oluşturulan albümün silinme onayı bekleniyor. */
   let confirmDelete = $state(false);
 
   async function deleteManual(id: number): Promise<void> {
@@ -146,14 +147,19 @@
   }
 </script>
 
-<header class="flex h-toolbar shrink-0 items-center gap-3 border-b border-line bg-canvas px-3" aria-label={t("vh.label")}>
+<header class="flex h-toolbar shrink-0 items-center gap-3 border-b border-line bg-canvas px-4" aria-label={t("vh.label")}>
   {#if !root}
-    <button class="btn btn-ghost px-2" onclick={() => catalog.open(parent.view)} title={parent.label} aria-label={t("vh.back", { name: parent.label })}>
-      <ArrowLeft size={14} strokeWidth={1.5} />
+    <button
+      class="btn btn-ghost size-8 justify-center rounded-full p-0"
+      onclick={() => catalog.open(parent.view)}
+      title={parent.label}
+      aria-label={t("vh.back", { name: parent.label })}
+    >
+      <ArrowLeft size={15} strokeWidth={1.75} />
     </button>
   {/if}
-  <div class="flex min-w-0 flex-1 items-baseline gap-2">
-    <h1 class="truncate text-sm font-medium text-ink">{title}</h1>
+  <div class="flex min-w-0 flex-1 items-baseline gap-2.5">
+    <h1 class="truncate text-base font-semibold text-ink">{title}</h1>
     {#if catalog.heading?.subtitle}<span class="truncate text-xs text-ink-3">{catalog.heading.subtitle}</span>{/if}
     <span class="data text-2xs text-ink-3">{count(catalog.total)}</span>
   </div>
@@ -169,7 +175,7 @@
       />
       <button class="btn btn-primary" onclick={save} disabled={!name.trim()}>{t("common.save")}</button>
     {:else}
-      <button class="btn" onclick={startSave}><Save size={14} strokeWidth={1.5} />{t("vh.saveSmart")}</button>
+      <button class="btn" onclick={startSave}><Save size={14} strokeWidth={1.75} />{t("vh.saveSmart")}</button>
     {/if}
   {:else if view.kind === "event"}
     <button class="btn" onclick={exclude} disabled={!catalog.selectedItem}>{t("vh.exclude")}</button>
@@ -183,11 +189,11 @@
       <button class="btn" onclick={() => (confirmDelete = false)}>{t("common.cancel")}</button>
       <button class="btn border-amber text-amber" onclick={() => deleteManual(id)}>{t("common.delete")}</button>
     {:else}
-      <button class="btn" onclick={startSave}><Pencil size={14} strokeWidth={1.5} />{t("vh.rename")}</button>
-      <button class="btn" onclick={() => (confirmDelete = true)}><Trash size={14} strokeWidth={1.5} />{t("vh.deleteAlbum")}</button>
+      <button class="btn" onclick={startSave}><Pencil size={14} strokeWidth={1.75} />{t("vh.rename")}</button>
+      <button class="btn" onclick={() => (confirmDelete = true)}><Trash size={14} strokeWidth={1.75} />{t("vh.deleteAlbum")}</button>
     {/if}
   {:else if view.kind === "smart_album"}
-    <button class="btn" onclick={removeAlbum}><Trash size={14} strokeWidth={1.5} />{t("vh.deleteAlbum")}</button>
+    <button class="btn" onclick={removeAlbum}><Trash size={14} strokeWidth={1.75} />{t("vh.deleteAlbum")}</button>
   {:else if view.kind === "places"}
     {@const map = catalog.mapOptions.map}
     <div class="flex" role="radiogroup" aria-label={t("vh.placesAs")}>
@@ -195,15 +201,24 @@
         class="btn rounded-r-none {map ? 'text-ink' : 'text-ink-3'}"
         role="radio"
         aria-checked={map}
-        onclick={() => catalog.setMap({ map: true })}><MapIcon size={14} strokeWidth={1.5} />{t("vh.map")}</button
+        onclick={() => catalog.setMap({ map: true })}><MapIcon size={14} strokeWidth={1.75} />{t("vh.map")}</button
       >
       <button
         class="btn -ml-px rounded-l-none {map ? 'text-ink-3' : 'text-ink'}"
         role="radio"
         aria-checked={!map}
-        onclick={() => catalog.setMap({ map: false })}><LayoutGrid size={14} strokeWidth={1.5} />{t("vh.grid")}</button
+        onclick={() => catalog.setMap({ map: false })}><LayoutGrid size={14} strokeWidth={1.75} />{t("vh.grid")}</button
       >
     </div>
   {/if}
   {#if !(view.kind === "places" && catalog.mapOptions.map)}<ArrangeMenu {catalog} />{/if}
+  <button
+    class="btn btn-ghost size-8 justify-center rounded-full p-0 {catalog.inspectorOpen ? 'bg-raised text-accent' : 'text-ink-2'}"
+    onclick={() => catalog.dispatch({ type: "inspector" })}
+    title={t("loupe.info")}
+    aria-label={t("loupe.info")}
+    aria-pressed={catalog.inspectorOpen}
+  >
+    <Info size={15} strokeWidth={1.75} />
+  </button>
 </header>
