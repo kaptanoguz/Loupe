@@ -22,7 +22,8 @@ export type View =
   | { kind: "person"; id: number }
   | { kind: "cluster"; id: number }
   | { kind: "event"; id: number }
-  | { kind: "memory"; ids: number[] };
+  | { kind: "memory"; ids: number[] }
+  | { kind: "place"; id: number };
 
 export type ViewKey =
   | "all"
@@ -79,6 +80,8 @@ export interface TileItem {
   sync: SyncState;
   takenAtUtc: number;
   tzOffsetMin: number | null;
+  /** Düzenleme revizyonu (`thumb://…?e=`); düzenlenmemişse 0. */
+  edit: number;
 }
 
 export interface TimelineSlice {
@@ -506,6 +509,26 @@ export interface ModelsDto {
   job: ModelJobDto;
 }
 
+export interface GeoJobDto {
+  running: boolean;
+  phase: "download" | "verify" | "assign" | "done" | null;
+  done: number;
+  total: number;
+  assigned: number;
+  error: string | null;
+}
+
+/** Çevrimdışı ters coğrafi kodlama verisi (GeoNames). */
+export interface GeoDataDto {
+  dir: string;
+  ready: boolean;
+  places: number;
+  dataset: string | null;
+  withGps: number;
+  located: number;
+  job: GeoJobDto;
+}
+
 // ───────────────────────────── Wi-Fi eşleştirme ─────────────────────────────
 
 export interface PairingQrDto {
@@ -616,4 +639,63 @@ export interface VerifyRunDto {
   bytesRead: number;
   startedAt: number;
   finishedAt: number | null;
+}
+
+/** Kırpma: döndürülmüş çerçeve içinde 0–1 normalleştirilmiş dikdörtgen. */
+export interface EditCrop {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Tahribatsız düzenleme tarifi (çekirdekte `loupe_media::edit::Recipe`). */
+export interface EditRecipe {
+  /** Saat yönünde 90° dönüş sayısı, 0–3. */
+  quarter: number;
+  /** Derece, −45…45. */
+  straighten: number;
+  crop: EditCrop | null;
+  /** −100…100 */
+  brightness: number;
+  contrast: number;
+  temperature: number;
+}
+
+export interface EditStateDto {
+  id: number;
+  revision: number;
+  recipe: EditRecipe;
+  aspect: number;
+}
+
+export interface AutoTone {
+  brightness: number;
+  contrast: number;
+  temperature: number;
+}
+
+export interface ExportDto {
+  path: string;
+  width: number;
+  height: number;
+  /** Orijinal çözülemedi; önizlemeden (1920 px) üretildi. */
+  lowRes: boolean;
+}
+
+export interface ExternalEditorDto {
+  id: "darktable" | "gimp";
+  name: string;
+}
+
+/** Yerler haritasında bir işaret: fotoğrafı olan bir yer. */
+export interface PlacePin {
+  id: number;
+  lat: number;
+  lon: number;
+  title: string;
+  subtitle: string | null;
+  count: number;
+  /** En yeni fotoğrafın BLAKE3 hex'i. */
+  cover: string | null;
 }

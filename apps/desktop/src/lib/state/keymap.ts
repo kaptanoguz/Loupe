@@ -17,7 +17,8 @@ export type Action =
   | { type: "palette" }
   | { type: "selectAll" }
   | { type: "trash" }
-  | { type: "slideshow" };
+  | { type: "slideshow" }
+  | { type: "edit" };
 
 export interface KeyLike {
   key: string;
@@ -68,6 +69,9 @@ export function keyToAction(e: KeyLike, ctx: KeyContext): Action | null {
     case "s":
     case "S":
       return { type: "slideshow" };
+    case "e":
+    case "E":
+      return { type: "edit" };
     case "i":
     case "I":
       return { type: "inspector" };

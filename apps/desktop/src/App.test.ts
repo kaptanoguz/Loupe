@@ -140,9 +140,7 @@ describe("App", () => {
     expect(within(explore).getByText("Yıllar Önce Bugün")).toBeTruthy();
 
     await fireEvent.click(within(nav).getByRole("button", { name: /^Yerler/ }));
-    const places = await screen.findByRole("region", { name: "Yerler" });
-    expect(within(places).getByRole("img", { name: "Dünya fotoğraf haritası" })).toBeTruthy();
-    expect(within(places).getByText("Göreme, Nevşehir")).toBeTruthy();
+    expect(await screen.findByRole("application", { name: "Yerler haritası" })).toBeTruthy();
 
     await fireEvent.click(within(nav).getByRole("button", { name: /^Benzer Fotoğraflar/ }));
     const dups = await screen.findByRole("region", { name: "Benzer Fotoğraflar" });

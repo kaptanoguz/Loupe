@@ -12,6 +12,11 @@ import type {
   AiStatusDto,
   AlbumDto,
   AppErrorDto,
+  AutoTone,
+  EditRecipe,
+  EditStateDto,
+  ExportDto,
+  ExternalEditorDto,
   CloudSettingsDto,
   CloudTargetInput,
   CloudTargetStatusDto,
@@ -20,7 +25,9 @@ import type {
   DuplicateGroupDto,
   EncryptionDto,
   EventCard,
+  PlacePin,
   FaceRef,
+  GeoDataDto,
   ImageSize,
   ImportRequest,
   ImportSessionDto,
@@ -110,6 +117,8 @@ export interface Backend {
   rejectFace(face: number): Promise<void>;
   ignoreCluster(cluster: number, ignored: boolean): Promise<void>;
 
+  placePins(): Promise<PlacePin[]>;
+
   listEvents(): Promise<EventCard[]>;
   renameEvent(id: number, title: string): Promise<EventCard>;
   excludeFromEvent(id: number, media: number[]): Promise<EventCard>;
@@ -122,6 +131,9 @@ export interface Backend {
   /** Arka planda indirir; ilerleme `modelsStatus` ile yoklanır. */
   modelsInstall(): Promise<ModelsDto>;
   modelsCancel(): Promise<ModelsDto>;
+  geodataStatus(): Promise<GeoDataDto>;
+  /** Arka planda indirir ve GPS'li fotoğrafları yerlere atar; `geodataStatus` ile yoklanır. */
+  geodataInstall(): Promise<GeoDataDto>;
 
   pairingQr(): Promise<PairingQrDto>;
   cancelPairing(): Promise<void>;
@@ -148,8 +160,22 @@ export interface Backend {
   cancelVerify(library?: number): Promise<number>;
   verifyRuns(limit?: number): Promise<VerifyRunDto[]>;
 
-  /** `<img src>` veya `<video src>` için küçük resim / `orig` adresi. */
-  thumbUrl(size: ImageSize, hash: string): string;
+  editState(id: number): Promise<EditStateDto>;
+  /** Tarifi kaydeder (her şey sıfırsa orijinale döner). */
+  saveEdit(id: number, recipe: EditRecipe): Promise<EditStateDto>;
+  revertEdit(id: number): Promise<EditStateDto>;
+  /** Tek tıkla iyileştirme önerisi; kaydetmez. */
+  autoTone(id: number): Promise<AutoTone>;
+  /** Kaydetme penceresi ve JPEG; vazgeçildiyse `null`. */
+  exportEdit(id: number): Promise<ExportDto | null>;
+  externalEditors(): Promise<ExternalEditorDto[]>;
+  openInEditor(id: number, editor: ExternalEditorDto["id"]): Promise<void>;
+
+  /**
+   * `<img src>` veya `<video src>` için küçük resim (ya da `orig`: tam çözünürlük) adresi.
+   * `edit` > 0: düzenlenmiş sürüm (revizyon adreste, önbellek bozulmaz).
+   */
+  thumbUrl(size: ImageSize, hash: string, edit?: number): string;
 }
 
 /** Çekirdekten gelen hata: `code` ile dallanılır, `message` kullanıcıya gösterilir. */
@@ -229,6 +255,8 @@ export const tauriBackend: Backend = {
   rejectFace: (face) => call("reject_face", { face }),
   ignoreCluster: (cluster, ignored) => call("ignore_cluster", { cluster, ignored }),
 
+  placePins: () => call("place_pins"),
+
   listEvents: () => call("list_events"),
   renameEvent: (id, title) => call("rename_event", { id, title }),
   excludeFromEvent: (id, media) => call("exclude_from_event", { id, media }),
@@ -240,6 +268,8 @@ export const tauriBackend: Backend = {
   modelsStatus: () => call("models_status"),
   modelsInstall: () => call("models_install"),
   modelsCancel: () => call("models_cancel"),
+  geodataStatus: () => call("geodata_status"),
+  geodataInstall: () => call("geodata_install"),
 
   pairingQr: () => call("pairing_qr"),
   cancelPairing: () => call("cancel_pairing"),
@@ -263,8 +293,26 @@ export const tauriBackend: Backend = {
   verifyLibrary: (library) => call("verify_library", { library }),
   cancelVerify: (library) => call("cancel_verify", { library }),
   verifyRuns: (limit) => call("verify_runs", { limit }),
-  thumbUrl: (size, hash) => `thumb://${size}/${hash}`,
+  editState: (id) => call("get_edit", { id }),
+  saveEdit: (id, recipe) => call("save_edit", { id, recipe }),
+  revertEdit: (id) => call("revert_edit", { id }),
+  autoTone: (id) => call("auto_tone", { id }),
+  exportEdit: (id) => call("export_edit", { id }),
+  externalEditors: () => call("external_editors"),
+  openInEditor: (id, editor) => call("open_in_editor", { id, editor }),
+  thumbUrl: (size, hash, edit) => `${THUMB_BASE}${size}/${hash}${edit ? `?e=${edit}` : ""}`,
 };
+
+/**
+ * WebKitGTK ve WKWebView özel şemayı olduğu gibi yükler (`thumb://`).
+ * WebView2 (Windows) ve Android yalnızca `http://<şema>.localhost/` biçimini
+ * çözer; `thumb://` orada sessizce yüklenmez. Çekirdek iki biçimi de kabul eder.
+ */
+export function thumbBase(userAgent: string): string {
+  return /Windows|Android/.test(userAgent) ? "http://thumb.localhost/" : "thumb://";
+}
+
+const THUMB_BASE = thumbBase(typeof navigator === "undefined" ? "" : navigator.userAgent);
 
 export function createBackend(): Backend {
   return isTauri() ? tauriBackend : new MockBackend();

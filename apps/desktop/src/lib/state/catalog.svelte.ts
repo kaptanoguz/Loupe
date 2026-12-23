@@ -6,6 +6,8 @@ import { DEFAULT_ZOOM, ROW_HEIGHTS, type ZoomLevel } from "../design/layout";
 import type { Backend } from "../api/backend";
 import type {
   Arrange,
+  EditStateDto,
+  ExternalEditorDto,
   Grouping,
   InspectorDetail,
   MediaPatchRequest,
@@ -61,7 +63,6 @@ export function isPageView(v: View): boolean {
     v.kind === "explore" ||
     v.kind === "people" ||
     v.kind === "events" ||
-    v.kind === "places" ||
     v.kind === "duplicates"
   );
 }
@@ -131,6 +132,26 @@ function loadSlide(): SlideOptions {
 /** Bilgi notu durum çubuğunda bu kadar kalır (ms). */
 export const NOTICE_MS = 4000;
 
+/** Yerler görünümünün biçimi ve haritanın çevrimiçi katmanı. */
+export interface MapOptions {
+  /** Yerler haritada mı (yoksa yer başlıklı ızgarada mı) gösterilir. */
+  map: boolean;
+  /** OpenStreetMap karoları: varsayılan kapalı, ağ isteği yapar. */
+  osm: boolean;
+}
+
+export const DEFAULT_MAP: MapOptions = { map: true, osm: false };
+const MAP_KEY = "loupe.map";
+
+function loadMap(): MapOptions {
+  try {
+    const m = JSON.parse(localStorage.getItem(MAP_KEY) ?? "{}") as Partial<MapOptions>;
+    return { map: m.map !== false, osm: m.osm === true };
+  } catch {
+    return DEFAULT_MAP;
+  }
+}
+
 export class Catalog {
   view = $state<View>({ kind: "all" });
   theme = $state<Theme>("dark");
@@ -149,6 +170,10 @@ export class Catalog {
   inspectorOpen = $state(true);
   loupeOpen = $state(false);
   loupeActual = $state(false);
+  /** Düzenleme ekranı seçili fotoğraf için açık. */
+  editorOpen = $state(false);
+  /** Kurulu dış düzenleyiciler (Darktable, GIMP); ilk istekte yüklenir. */
+  editors = $state.raw<ExternalEditorDto[]>([]);
   zoom = $state<ZoomLevel>(DEFAULT_ZOOM);
   detail = $state.raw<InspectorDetail | null>(null);
   memories = $state.raw<MemoryCardDto[]>([]);
@@ -162,6 +187,8 @@ export class Catalog {
   menu = $state.raw<{ x: number; y: number } | null>(null);
   slideshow = $state.raw<Slideshow | null>(null);
   slide = $state.raw<SlideOptions>(DEFAULT_SLIDE);
+  mapOptions = $state.raw<MapOptions>(DEFAULT_MAP);
+  /** Son düzen hesabının süresi (ms), durum çubuğunda. */
   layoutMs = $state(0);
   layout: JustifiedLayout | null = null;
 
@@ -182,6 +209,7 @@ export class Catalog {
     this.slide = loadSlide();
     this.theme = loadTheme();
     applyTheme(this.theme);
+    this.mapOptions = loadMap();
   }
 
   setTheme(theme: Theme): void {
@@ -196,6 +224,16 @@ export class Catalog {
 
   toggleTheme(): void {
     this.setTheme(this.theme === "dark" ? "light" : "dark");
+  }
+
+  /** Harita/ızgara ve OSM katmanı tercihi; saklanır. */
+  setMap(patch: Partial<MapOptions>): void {
+    this.mapOptions = { ...this.mapOptions, ...patch };
+    try {
+      localStorage.setItem(MAP_KEY, JSON.stringify(this.mapOptions));
+    } catch {
+      // Bu oturumda geçerli kalır.
+    }
   }
 
   get arrange(): Arrange {
@@ -425,6 +463,9 @@ export class Catalog {
       case "slideshow":
         this.startSlideshow();
         return true;
+      case "edit":
+        this.openEditor();
+        return true;
       case "inspector":
         this.inspectorOpen = !this.inspectorOpen;
         if (this.inspectorOpen) this.scheduleDetail();
@@ -608,6 +649,52 @@ export class Catalog {
     }
   }
 
+  /** Seçili fotoğrafı düzenleme ekranında açar (videolar düzenlenmez). */
+  openEditor(): void {
+    const it = this.selectedItem;
+    if (!it) return;
+    this.menu = null;
+    if (it.video) {
+      this.flash(t("edit.noVideo"));
+      return;
+    }
+    this.editorOpen = true;
+  }
+
+  /** Kaydedilen (ya da geri alınan) düzenleme ızgaraya ve Loupe'a yansır. */
+  applyEdit(s: EditStateDto): void {
+    const k = this.items.findIndex((it) => it?.id === s.id);
+    const it = this.items[k];
+    if (!it) return;
+    it.edit = s.revision;
+    if (Math.abs(it.aspect - s.aspect) > 1e-4) {
+      it.aspect = s.aspect;
+      this.aspects[k] = s.aspect;
+      this.aspectsRev++;
+    }
+    this.rev++;
+  }
+
+  async loadEditors(): Promise<void> {
+    try {
+      this.editors = await this.backend.externalEditors();
+    } catch {
+      // Bulunamazsa menüde dış düzenleyici gösterilmez.
+      this.editors = [];
+    }
+  }
+
+  /** Orijinal dosyayı Darktable / GIMP'te açar. */
+  async openIn(id: number, editor: ExternalEditorDto): Promise<void> {
+    try {
+      await this.backend.openInEditor(id, editor.id);
+      this.flash(t("edit.openingIn", { name: editor.name }));
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  /** Gösterinin sırası: işaretliler varsa yalnızca onlar, yoksa görünümün tamamı; `start` ilk sırada. */
   private slideOrder(start: number): number[] {
     let order: number[] = [];
     if (this.marked.size > 1) {

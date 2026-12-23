@@ -4,12 +4,14 @@
 //!   zamanı (saat dilimiyle) ve GPS.
 //! - [`geo`]: koordinat biçimleme (`41° 00' 49.8" N`) ve çevrimdışı GeoNames
 //!   ters coğrafi kodlama (R-ağacı, birim küre üzerinde en yakın yerleşim).
+//! - [`edit`]: tahribatsız basit düzenleme (döndür, düzleştir, kırp, ton) ve JPEG dışa aktarma.
 //! - [`thumb`]: yönlendirmesi düzeltilmiş, içerik adresli küçük resimler
 //!   (`sm` 256, `md` 768, `lg` 1920 px) ve [`thumb::ThumbnailBackend`] soyutlaması.
 //! - [`video`]: `ffprobe` ile video süresi, boyutu, çekim zamanı ve konumu;
 //!   `ffmpeg` ile küçük resim karesi.
 //! - [`protocol`]: Tauri `thumb://` özel şeması için saf Rust istek işleyicisi.
 
+pub mod edit;
 pub mod error;
 pub mod geo;
 pub mod metadata;

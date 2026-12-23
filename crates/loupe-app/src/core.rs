@@ -13,7 +13,7 @@ use loupe_core::{ImportSessionId, LibraryId, MediaId};
 use loupe_db::{Pool, PoolConfig};
 use loupe_jobs::{JobHandler, JobKind, JobQueue, JobRouter, MediaPipeline, NewJob, Priority, WorkerPool};
 use loupe_lan::Discovery;
-use loupe_media::{GeoIndex, ThumbCache, ThumbProtocol, ThumbSize, Thumbnailer};
+use loupe_media::{ThumbCache, ThumbProtocol, ThumbSize, Thumbnailer};
 use loupe_storage::{LibraryWatcher, WatchEvent};
 use serde::Serialize;
 
@@ -94,8 +94,11 @@ pub struct AppCore {
     thumbs: ThumbCache,
     protocol: ThumbProtocol,
     full: FullRes,
+    editor: crate::edit::Editor,
     ai: AiRuntime,
     models: crate::models::Models,
+    geodata: crate::geodata::GeoData,
+    geo: loupe_jobs::GeoSlot,
     search: loupe_search::SearchEngine,
     ranks: RankCache,
     recovery: Recovery,
@@ -145,8 +148,12 @@ impl AppCore {
         });
 
         let full = FullRes::new(pool.clone(), libraries.clone(), cfg.full_dir());
+        let editor =
+            crate::edit::Editor::new(pool.clone(), libraries.clone(), queue.clone(), thumbs.clone(), cfg.edits_dir());
         let ai = AiRuntime::open(cfg.ai.clone());
         let models = crate::models::Models::new(cfg.data_dir.join("models"))?;
+        let geo: loupe_jobs::GeoSlot = Arc::default();
+        let geodata = crate::geodata::GeoData::new(cfg.geonames_dir(), pool.clone(), geo.clone());
         let search = match &ai.engine {
             Some(e) => loupe_search::SearchEngine::new(pool.clone(), e.clip_text.clone()),
             None => loupe_search::SearchEngine::keyword_only(pool.clone()),
@@ -161,8 +168,11 @@ impl AppCore {
             thumbs,
             protocol,
             full,
+            editor,
             ai,
             models,
+            geodata,
+            geo,
             search,
             ranks: RankCache::default(),
             recovery: Recovery::default(),
@@ -200,12 +210,20 @@ impl AppCore {
 
     fn start_workers(&self) -> AppResult<()> {
         let Some(wcfg) = self.cfg.workers.clone() else { return Ok(()) };
-        let geo = GeoIndex::load_dir(&self.cfg.geonames_dir()).ok().map(Arc::new);
+        // Yer verisi yoksa ya da okunamazsa fotoğraflar yersiz kalır; Ayarlar'dan indirilir.
+        if let Ok(Some(geo)) = self.geodata.load() {
+            // Veri yokken içe aktarılan GPS'li fotoğraflar.
+            let pool = self.pool.clone();
+            std::thread::spawn(move || {
+                let _assigned = crate::geodata::assign_missing(&pool, &geo, |_| {});
+            });
+        }
         let libs = self.libraries.clone();
         let thumbnailer = Thumbnailer::new(self.thumbs.clone(), loupe_media::thumb::default_backend());
         // `md` küçük resmi çıkınca yüz, CLIP ve (gecikmeli) etkinlik işleri açılır.
         let pipeline =
-            MediaPipeline::new(self.pool.clone(), thumbnailer, geo, move |m| libs.media_path(m).ok().flatten());
+            MediaPipeline::new(self.pool.clone(), thumbnailer, None, move |m| libs.media_path(m).ok().flatten())
+                .with_geo_slot(self.geo.clone());
         let handler: Arc<dyn JobHandler> = Arc::new(
             JobRouter::new()
                 .route(&[JobKind::Thumb, JobKind::MetadataFull, JobKind::Geocode], Arc::new(pipeline))
@@ -319,8 +337,23 @@ impl AppCore {
 
     /// `thumb://sm/<blake3>` isteği: önbellekteki baytlar, JSON/base64 yok.
     /// `thumb://orig/<blake3>`: Loupe 1:1 için tam çözünürlük ([`crate::full`]).
+    /// `?e=<revizyon>`: düzenlenmiş sürüm ([`crate::edit`]); düzenleme geri
+    /// alındıysa düzenlenmemiş görüntü verilir.
     pub fn handle_thumb<B>(&self, req: &Request<B>) -> Response<Cow<'static, [u8]>> {
-        match full::parse(req.uri()) {
+        let orig = full::parse(req.uri());
+        if let Some(rev) = crate::edit::requested_revision(req.uri()) {
+            let target = match (orig, ThumbProtocol::parse(req.uri())) {
+                (Some(hash), _) => Some((hash, crate::edit::Target::Orig)),
+                (None, Some((size, hash))) => Some((hash, crate::edit::Target::Thumb(size))),
+                (None, None) => None,
+            };
+            if let Some((hash, target)) = target
+                && let Some(resp) = self.editor.handle(req, &hash, target, rev)
+            {
+                return resp;
+            }
+        }
+        match orig {
             Some(hash) => self.full.handle(req, &hash),
             None => self.protocol.handle(req),
         }
@@ -384,6 +417,42 @@ impl AppCore {
         let dir = path.parent().map(Path::to_path_buf).unwrap_or_else(|| path.clone());
         reveal_path(&path, &dir)?;
         Ok(dir.to_string_lossy().into_owned())
+    }
+
+    // ───────────────────────────── Düzenleme ─────────────────────────────
+
+    pub fn edit_state(&self, id: i64) -> AppResult<crate::edit::EditStateDto> {
+        self.editor.get(id)
+    }
+
+    pub fn save_edit(&self, id: i64, recipe: loupe_media::edit::Recipe) -> AppResult<crate::edit::EditStateDto> {
+        self.editor.save(id, recipe)
+    }
+
+    pub fn revert_edit(&self, id: i64) -> AppResult<crate::edit::EditStateDto> {
+        self.editor.revert(id)
+    }
+
+    pub fn auto_tone(&self, id: i64) -> AppResult<loupe_media::edit::AutoTone> {
+        self.editor.auto(id)
+    }
+
+    pub fn export_edit(&self, id: i64, dest: &Path, quality: u8) -> AppResult<crate::edit::ExportDto> {
+        self.editor.export(id, dest, quality)
+    }
+
+    /// Kaydetme penceresinin önerisi: orijinalin klasörü ve dosya adı.
+    pub fn export_suggestion(&self, id: i64) -> AppResult<(Option<PathBuf>, String)> {
+        self.editor.export_suggestion(id)
+    }
+
+    #[must_use]
+    pub fn external_editors(&self) -> Vec<crate::edit::ExternalEditorDto> {
+        crate::edit::Editor::external_editors()
+    }
+
+    pub fn open_in_editor(&self, id: i64, editor: &str) -> AppResult<()> {
+        self.editor.open_in(id, editor)
     }
 
     /// Medyanın diskteki yolu (kütüphanesi bağlı olmalı).
@@ -633,6 +702,12 @@ impl AppCore {
         people::ignore_cluster(&self.pool, cluster, ignored)
     }
 
+    // ───────────────────────────── yerler ─────────────────────────────
+
+    pub fn place_pins(&self) -> AppResult<Vec<crate::places::PlacePin>> {
+        crate::places::pins(&self.pool)
+    }
+
     // ───────────────────────────── etkinlikler ─────────────────────────────
 
     pub fn events(&self) -> AppResult<Vec<EventCard>> {
@@ -706,6 +781,15 @@ impl AppCore {
     pub fn models_install(&self) -> AppResult<crate::models::ModelsDto> {
         self.models.install()?;
         self.models_status()
+    }
+
+    pub fn geodata_status(&self) -> AppResult<crate::geodata::GeoDataDto> {
+        self.geodata.status()
+    }
+
+    pub fn geodata_install(&self) -> AppResult<crate::geodata::GeoDataDto> {
+        self.geodata.install()?;
+        self.geodata_status()
     }
 
     pub fn models_cancel(&self) -> AppResult<crate::models::ModelsDto> {

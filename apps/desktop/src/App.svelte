@@ -7,6 +7,7 @@
   import AlbumPicker from "./lib/components/AlbumPicker.svelte";
   import ContextMenu from "./lib/components/ContextMenu.svelte";
   import Duplicates from "./lib/components/Duplicates.svelte";
+  import Editor from "./lib/components/Editor.svelte";
   import Events from "./lib/components/Events.svelte";
   import Explore from "./lib/components/Explore.svelte";
   import Grid from "./lib/components/Grid.svelte";
@@ -50,6 +51,7 @@
     void catalog.refreshSidebar();
     void catalog.open({ kind: "all" });
     void catalog.refreshStatus();
+    void catalog.loadEditors();
     statusTimer = setInterval(() => void catalog.refreshStatus(), STATUS_POLL_MS);
   });
 
@@ -179,6 +181,7 @@
       label: catalog.status?.ai.paused ? t("cmd.aiResume") : t("cmd.aiPause"),
       hint: t("cmd.aiHint"),
     },
+    { id: "edit", label: t("cmd.edit"), hint: t("cmd.editHint") },
     { id: "slideshow", label: t("cmd.slideshow"), hint: t("cmd.slideshowHint") },
     { id: "people", label: t("cmd.people"), hint: t("cmd.peopleHint") },
     { id: "events", label: t("cmd.events"), hint: t("cmd.eventsHint") },
@@ -234,6 +237,10 @@
           catalog.overlay = null;
           catalog.startSlideshow();
           break;
+        case "edit":
+          catalog.overlay = null;
+          catalog.openEditor();
+          break;
         case "settings":
           catalog.openSettings("libraries");
           break;
@@ -246,6 +253,8 @@
 
   function onkeydown(e: KeyboardEvent): void {
     if (e.defaultPrevented) return;
+    // Düzenleme ekranı kendi tuşlarını işler.
+    if (catalog.editorOpen) return;
     if (catalog.slideshow) {
       if (catalog.slideKey(e.key)) e.preventDefault();
       return;
@@ -297,15 +306,17 @@
         <People {catalog} />
       {:else if catalog.view.kind === "events"}
         <Events {catalog} />
-      {:else if catalog.view.kind === "places"}
-        <PlacesMap {catalog} />
       {:else if catalog.view.kind === "duplicates"}
         <Duplicates {catalog} />
       {:else}
         <div class="flex min-w-0 flex-1 flex-col">
           <ViewHeader {catalog} />
           <div class="flex min-h-0 flex-1">
-            <Grid {catalog} engine={layoutEngine} onAddFolder={addFolder} />
+            {#if catalog.view.kind === "places" && catalog.mapOptions.map}
+              <PlacesMap {catalog} />
+            {:else}
+              <Grid {catalog} engine={layoutEngine} onAddFolder={addFolder} />
+            {/if}
           </div>
         </div>
       {/if}
@@ -327,6 +338,9 @@
 
 {#if catalog.slideshow}
   <Slideshow {catalog} />
+{/if}
+{#if catalog.editorOpen && catalog.selectedItem}
+  <Editor {catalog} />
 {/if}
 {#if catalog.menu}
   <ContextMenu {catalog} x={catalog.menu.x} y={catalog.menu.y} />

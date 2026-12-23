@@ -14,7 +14,8 @@
     | "people"
     | "events"
     | "ai-pause"
-    | "slideshow";
+    | "slideshow"
+    | "edit";
 
   export interface PaletteCommand {
     id: CommandId;

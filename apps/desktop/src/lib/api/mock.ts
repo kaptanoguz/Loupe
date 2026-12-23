@@ -3,10 +3,17 @@
  * Deterministik: aynı tohum aynı kataloğu üretir. `?mock=100000` ile büyük
  * kütüphane davranışı (sanal kaydırma, düzen süresi) Tauri olmadan denenir.
  */
+import { editedAspect, isIdentity, normalized } from "../edit/recipe";
 import { layoutError } from "../importLayout";
 import type { Backend } from "./backend";
 import type {
   AddedLibrary,
+  GeoDataDto,
+  AutoTone,
+  EditRecipe,
+  EditStateDto,
+  ExportDto,
+  ExternalEditorDto,
   AiStatusDto,
   AlbumDto,
   Chip,
@@ -20,6 +27,7 @@ import type {
   DuplicateGroupDto,
   EncryptionDto,
   EventCard,
+  PlacePin,
   FaceRef,
   ImageSize,
   ImportRequest,
@@ -61,7 +69,7 @@ const ASPECTS = [1.5, 1.5, 1.5, 0.667, 1.333, 1, 1.778, 0.75, 3.2];
 const SYNCS: SyncState[] = ["synced", "synced", "local", "queued", "synced", "error"];
 const DEVICES = ["Google Pixel 8", "Samsung Galaxy S24", "Apple iPhone 15 Pro"];
 
-const MOCK_PLACES = [
+const MOCK_LOCATIONS = [
   { id: 1, name: "Göreme, Nevşehir", locality: "Göreme", admin1: "Nevşehir", country: "Türkiye", lat: 38.6428, lon: 34.8289 },
   { id: 2, name: "Kadıköy, İstanbul", locality: "Kadıköy", admin1: "İstanbul", country: "Türkiye", lat: 40.9901, lon: 29.0292 },
   { id: 3, name: "Alaçatı, İzmir", locality: "Alaçatı", admin1: "İzmir", country: "Türkiye", lat: 38.2821, lon: 26.3736 },
@@ -131,6 +139,19 @@ interface MockCluster {
 /** 2025-10-24 12:00 UTC */
 const NEWEST = 1_761_307_200;
 
+/** Örnek yerler; fotoğraflar kimliğe göre dağıtılır. */
+const MOCK_PLACES: Omit<PlacePin, "count" | "cover">[] = [
+  { id: 1, lat: 38.643, lon: 34.829, title: "Göreme", subtitle: "Nevşehir, Türkiye" },
+  { id: 2, lat: 41.013, lon: 28.955, title: "İstanbul", subtitle: "İstanbul, Türkiye" },
+  { id: 3, lat: 36.885, lon: 30.703, title: "Antalya", subtitle: "Antalya, Türkiye" },
+  { id: 4, lat: 39.92, lon: 32.854, title: "Ankara", subtitle: "Ankara, Türkiye" },
+  { id: 5, lat: 48.857, lon: 2.352, title: "Paris", subtitle: "Île-de-France, France" },
+  { id: 6, lat: 41.893, lon: 12.483, title: "Roma", subtitle: "Lazio, Italy" },
+  { id: 7, lat: 35.68, lon: 139.769, title: "Tokyo", subtitle: "Tokyo, Japan" },
+  { id: 8, lat: 40.713, lon: -74.006, title: "New York", subtitle: "New York, United States" },
+  { id: 9, lat: 38.423, lon: 27.143, title: "İzmir", subtitle: "İzmir, Türkiye" },
+];
+
 export class MockBackend implements Backend {
   readonly items: TileItem[] = [];
   phones: PhoneDto[] = [];
@@ -179,6 +200,7 @@ export class MockBackend implements Backend {
         sync: pick(r, SYNCS),
         takenAtUtc: t,
         tzOffsetMin: 180,
+        edit: 0,
       });
     }
     // "Yıllar Önce Bugün" kartları için son birkaç öğeyi NEWEST gününün 1 ve 2 yıl öncesine tarihle (kronolojik sıra bozulmaz).
@@ -268,7 +290,7 @@ export class MockBackend implements Backend {
   }
 
   private placeFor(id: number) {
-    return MOCK_PLACES[id % MOCK_PLACES.length]!;
+    return MOCK_LOCATIONS[id % MOCK_LOCATIONS.length]!;
   }
 
   private activeItems(): TileItem[] {
@@ -370,6 +392,12 @@ export class MockBackend implements Backend {
       case "event": {
         const ids = new Set(this.eventMedia.get(req.view.id) ?? []);
         return live.filter((i) => !i.trashed && !i.archived && ids.has(i.id));
+      }
+      case "place": {
+        const { id } = req.view;
+        const n = MOCK_LOCATIONS.length;
+        const at = MOCK_LOCATIONS.findIndex((p) => p.id === id);
+        return at < 0 ? [] : this.items.filter((i) => i.id % n === at);
       }
       default:
         return live.filter((i) => !i.trashed && !i.archived);
@@ -545,7 +573,7 @@ export class MockBackend implements Backend {
   async listPlaces(): Promise<PlacePinDto[]> {
     const active = this.activeItems();
     if (active.length === 0) return [];
-    return MOCK_PLACES.map((p) => {
+    return MOCK_LOCATIONS.map((p) => {
       const matching = active.filter((it) => this.placeFor(it.id).id === p.id);
       return {
         locationId: p.id,
@@ -718,6 +746,70 @@ export class MockBackend implements Backend {
     return lib?.mediaCount ?? 0;
   }
   async openMedia(): Promise<void> {}
+
+  private edits = new Map<number, { recipe: EditRecipe; base: number }>();
+  private editRevision = 0;
+  exported: number[] = [];
+  openedIn: [number, string][] = [];
+
+  private editItem(id: number): TileItem {
+    const it = this.items.find((i) => i.id === id);
+    if (!it) throw { code: "NOT_FOUND", message: `medya ${id} yok` };
+    return it;
+  }
+
+  private editDto(it: TileItem): EditStateDto {
+    const e = this.edits.get(it.id);
+    const recipe = e?.recipe ?? normalized({ quarter: 0, straighten: 0, crop: null, brightness: 0, contrast: 0, temperature: 0 });
+    return { id: it.id, revision: it.edit, recipe, aspect: it.aspect };
+  }
+
+  async editState(id: number): Promise<EditStateDto> {
+    return this.editDto(this.editItem(id));
+  }
+
+  async saveEdit(id: number, recipe: EditRecipe): Promise<EditStateDto> {
+    const it = this.editItem(id);
+    if (it.video) throw { code: "INVALID", message: "videolar düzenlenemez" };
+    const base = this.edits.get(id)?.base ?? it.aspect;
+    const r = normalized(recipe);
+    if (isIdentity(r)) {
+      this.edits.delete(id);
+      it.edit = 0;
+      it.aspect = base;
+    } else {
+      this.edits.set(id, { recipe: r, base });
+      it.edit = ++this.editRevision;
+      it.aspect = editedAspect(base, r);
+    }
+    return this.editDto(it);
+  }
+
+  async revertEdit(id: number): Promise<EditStateDto> {
+    return this.saveEdit(id, { quarter: 0, straighten: 0, crop: null, brightness: 0, contrast: 0, temperature: 0 });
+  }
+
+  async autoTone(id: number): Promise<AutoTone> {
+    this.editItem(id);
+    return { brightness: 12, contrast: 18, temperature: -6 };
+  }
+
+  async exportEdit(id: number): Promise<ExportDto | null> {
+    this.editItem(id);
+    this.exported.push(id);
+    return { path: `/home/oguz/Resimler/2026/10/IMG_${id}-edit.jpg`, width: 6000, height: 4000, lowRes: false };
+  }
+
+  async externalEditors(): Promise<ExternalEditorDto[]> {
+    return [
+      { id: "darktable", name: "Darktable" },
+      { id: "gimp", name: "GIMP" },
+    ];
+  }
+
+  async openInEditor(id: number, editor: ExternalEditorDto["id"]): Promise<void> {
+    this.openedIn.push([id, editor]);
+  }
   revealed: number[] = [];
   async revealMedia(id: number): Promise<string> {
     this.revealed.push(id);
@@ -869,7 +961,7 @@ export class MockBackend implements Backend {
         .map((n) => ({ kind, label: n, insert: `${key}:"${n}"`, detail: "kişi" }));
     }
     if (kind === "place") {
-      return MOCK_PLACES.filter((p) => p.locality.toLocaleLowerCase("tr").startsWith(value)).map((p) => ({
+      return MOCK_LOCATIONS.filter((p) => p.locality.toLocaleLowerCase("tr").startsWith(value)).map((p) => ({
         kind,
         label: p.name,
         insert: `${key}:"${p.locality}"`,
@@ -1113,6 +1205,16 @@ export class MockBackend implements Backend {
     for (const c of this.clusters) if (c.id === cluster) c.ignored = ignored;
   }
 
+  // ───────────────────────────── yerler ─────────────────────────────
+
+  async placePins(): Promise<PlacePin[]> {
+    const n = MOCK_PLACES.length;
+    return MOCK_PLACES.map((p, at) => {
+      const media = this.items.filter((i) => i.id % n === at);
+      return { ...p, count: media.length, cover: media[0]?.hash ?? null };
+    }).sort((a, b) => b.count - a.count);
+  }
+
   // ───────────────────────────── etkinlikler ─────────────────────────────
 
   async listEvents(): Promise<EventCard[]> {
@@ -1239,6 +1341,23 @@ export class MockBackend implements Backend {
   async modelsCancel(): Promise<ModelsDto> {
     this.modelCancelled = true;
     return this.modelsDto();
+  }
+
+  /** Örnek kütüphane yer verisiyle gelir; indirme anında biter. */
+  async geodataStatus(): Promise<GeoDataDto> {
+    return {
+      dir: "~/.local/share/loupe/geonames",
+      ready: true,
+      places: 214_632,
+      dataset: "geonames-cities500-3f9a1c0d2b7e",
+      withGps: 0,
+      located: 0,
+      job: { running: false, phase: null, done: 0, total: 0, assigned: 0, error: null },
+    };
+  }
+
+  async geodataInstall(): Promise<GeoDataDto> {
+    return this.geodataStatus();
   }
 
   // ───────────────────────────── Wi-Fi ─────────────────────────────

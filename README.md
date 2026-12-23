@@ -20,6 +20,8 @@ The interface is available in English and Turkish (Settings → language switch 
 
 ![Ctrl+K search palette combining a person filter and a year, with result previews](docs/screenshots/search.jpg)
 
+![Ctrl+K search palette combining a person filter and a year, with result previews](docs/screenshots/search.jpg)
+
 ## Install
 
 Download the installer for your system from [Releases](https://github.com/kaptanoguz/Loupe/releases).
