@@ -116,4 +116,9 @@ jobs:
           draft: true
           generate_release_notes: true
           # Artifacts keep their bundle/<kind>/ folders (deb/, dmg/, ...).
-          files: dist/**/*
+          files: |
+            dist/deb/*.deb
+            dist/appimage/*.AppImage
+            dist/dmg/*.dmg
+            dist/nsis/*.exe
+            dist/msi/*.msi
