@@ -261,7 +261,7 @@
             </span>
             <span class="data truncate text-2xs text-ink-3">{where(tg)}</span>
             {#if st}
-              <span class="data text-2xs {st.state === 'error' || st.state === 'needs_setup' ? 'text-amber' : 'text-ink-3'}">
+              <span class="data text-2xs {st.state === 'error' ? 'text-danger' : st.state === 'needs_setup' ? 'text-amber' : 'text-ink-3'}">
                 {st.state === "needs_setup"
                   ? t("cloud.needsKey")
                   : st.state}{st.pending > 0 ? ` · ${t("ai.queued", { n: count(st.pending) })}` : ""} · {t("cloud.synced", { n: count(st.synced) })}{st.lastError
@@ -282,7 +282,7 @@
             <Pencil size={12} strokeWidth={1.5} />
           </button>
           {#if confirmDelete === tg.id}
-            <button class="btn h-6 border-amber text-amber" onclick={() => remove(tg.id)}>{t("common.delete")}</button>
+            <button class="btn h-6 border-danger/50 text-danger hover:bg-danger-soft" onclick={() => remove(tg.id)}>{t("common.delete")}</button>
           {:else}
             <button class="btn btn-ghost h-6 px-1" onclick={() => (confirmDelete = tg.id)} aria-label={t("cloud.delete", { name: tg.name })}>
               <Trash size={12} strokeWidth={1.5} />

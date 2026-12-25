@@ -244,7 +244,7 @@
     <section class="flex flex-col gap-1 border-t border-line pt-3">
       <span class="label">{t("import.example")}</span>
       {#if problem}
-        <p class="text-xs text-amber">{problem}</p>
+        <p class="text-xs text-danger">{problem}</p>
       {:else if target?.root}
         <p class="data text-xs break-all text-ink" aria-label={t("import.examplePath")}>{previewPath(target.root, layout, sample)}</p>
       {/if}

@@ -47,7 +47,7 @@
         <RotateCcw size={13} strokeWidth={1.75} />{t("sel.restore")}
       </button>
       <button
-        class="btn h-7 rounded-full border-amber/40 px-3 text-xs text-amber"
+        class="btn h-7 rounded-full border-danger/40 px-3 text-xs text-danger hover:bg-danger-soft"
         onclick={() => (catalog.overlay = "trash")}
       >
         <Trash2 size={13} strokeWidth={1.75} />{t("sel.purge")}
@@ -77,7 +77,7 @@
         {/if}
       </button>
       <button
-        class="btn btn-ghost h-7 rounded-full px-2.5 text-xs text-amber"
+        class="btn btn-ghost h-7 rounded-full px-2.5 text-xs text-danger hover:bg-danger-soft"
         onclick={() => void catalog.softTrash(ids)}
       >
         <Trash2 size={14} strokeWidth={1.75} />{t("sel.trash")}

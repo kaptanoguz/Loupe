@@ -78,7 +78,7 @@
     transition:scale={{ start: 0.96, duration: 160 }}
   >
     <h1 class="flex items-center gap-2 text-base font-semibold text-ink">
-      <Trash2 size={16} strokeWidth={1.75} class="text-amber" />{title}
+      <Trash2 size={16} strokeWidth={1.75} class="text-danger" />{title}
     </h1>
     <p class="text-sm leading-relaxed text-ink-2">
       {body}
@@ -86,7 +86,7 @@
     <div class="flex justify-end gap-2">
       <button class="btn" bind:this={cancelButton} disabled={busy} onclick={close}>{t("common.cancel")}</button>
       <button
-        class="btn {mode === 'soft' ? 'btn-primary' : 'border-amber bg-amber text-amber-ink hover:opacity-90'}"
+        class="btn {mode === 'soft' ? 'btn-primary' : 'border-danger bg-danger text-danger-ink hover:opacity-90'}"
         disabled={busy}
         onclick={confirm}
       >

@@ -187,7 +187,7 @@
     {:else if confirmDelete}
       <span class="text-xs text-ink-2">{t("vh.confirmDelete")}</span>
       <button class="btn" onclick={() => (confirmDelete = false)}>{t("common.cancel")}</button>
-      <button class="btn border-amber text-amber" onclick={() => deleteManual(id)}>{t("common.delete")}</button>
+      <button class="btn border-danger/50 text-danger hover:bg-danger-soft" onclick={() => deleteManual(id)}>{t("common.delete")}</button>
     {:else}
       <button class="btn" onclick={startSave}><Pencil size={14} strokeWidth={1.75} />{t("vh.rename")}</button>
       <button class="btn" onclick={() => (confirmDelete = true)}><Trash size={14} strokeWidth={1.75} />{t("vh.deleteAlbum")}</button>

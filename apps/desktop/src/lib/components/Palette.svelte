@@ -265,7 +265,7 @@
       </p>
     {:else}
       <div class="flex h-12 shrink-0 items-center gap-2.5 border-b border-line px-4">
-        <CommandIcon size={15} strokeWidth={1.75} class="text-ink-3" />
+        <CommandIcon size={15} strokeWidth={1.75} class="text-accent" />
         <input
           bind:this={field}
           bind:value={input}
@@ -289,7 +289,7 @@
             <span
               class="data inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-2xs {chip.ok
                 ? 'border-line-strong bg-raised text-ink'
-                : 'border-amber text-amber'}"
+                : 'border-danger/60 bg-danger-soft text-danger'}"
               title={chip.error ?? chip.raw}
             >
               <span class="text-ink-3">{KIND_NAME[chip.kind]}</span>{chip.label}{#if chip.error}<span>· {chip.error}</span>{/if}

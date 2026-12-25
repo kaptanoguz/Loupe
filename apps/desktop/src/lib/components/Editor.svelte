@@ -413,7 +413,7 @@
   </filter>
 </svg>
 
-<div class="fixed inset-0 z-30 flex bg-canvas text-ink" role="dialog" aria-label={t("edit.title")} aria-modal="true">
+<div class="fixed inset-0 z-30 flex bg-stage text-ink" role="dialog" aria-label={t("edit.title")} aria-modal="true">
   <div class="flex min-w-0 flex-1 flex-col">
     <div
       class="relative min-h-0 flex-1 overflow-hidden select-none"
@@ -436,7 +436,7 @@
           <div class="scrim absolute" style:left="{b.left + b.width}px" style:top="{b.top}px" style:width="{b.frame.left + b.frame.width - b.left - b.width}px" style:height="{b.height}px"></div>
         </div>
         <div
-          class="absolute cursor-move border border-ink"
+          class="absolute cursor-move border border-ink/90"
           style:left="{b.left}px"
           style:top="{b.top}px"
           style:width="{b.width}px"
@@ -453,7 +453,7 @@
           <div class="pointer-events-none absolute inset-x-0 top-2/3 border-t border-ink/40"></div>
           {#each ratio === "free" ? [...CORNERS, ...EDGES] : CORNERS as hd (hd)}
             <div
-              class="absolute size-2.5 border border-canvas bg-ink"
+              class="absolute size-2.5 rounded-full border border-canvas bg-ink shadow-sm transition-colors hover:bg-accent"
               class:cursor-nwse-resize={hd === "nw" || hd === "se"}
               class:cursor-nesw-resize={hd === "ne" || hd === "sw"}
               class:cursor-ns-resize={hd === "n" || hd === "s"}
@@ -469,10 +469,10 @@
         </div>
       {/if}
       {#if compare}
-        <span class="data absolute top-3 left-3 bg-surface px-2 py-0.5 text-2xs text-ink-2">{t("edit.before")}</span>
+        <span class="media-badge data absolute top-3 left-3 rounded-full border border-line/60 px-2.5 py-0.5 text-2xs">{t("edit.before")}</span>
       {/if}
     </div>
-    <div class="data flex h-6 shrink-0 items-center justify-between border-t border-line bg-surface px-3 text-xs text-ink-2">
+    <div class="data flex h-7 shrink-0 items-center justify-between border-t border-line bg-surface px-3.5 text-xs text-ink-2">
       <span>
         {outSize}
         {#if edited}· <span class="text-ink">{t("edit.edited")}</span>{/if}
@@ -483,30 +483,30 @@
   </div>
 
   <aside class="flex w-72 shrink-0 flex-col border-l border-line bg-surface">
-    <div class="min-h-0 flex-1 space-y-5 overflow-y-auto p-3">
-      <section class="space-y-2">
+    <div class="min-h-0 flex-1 space-y-5 overflow-y-auto p-3.5">
+      <section class="space-y-2.5">
         <h2 class="label">{t("edit.geometry")}</h2>
-        <div class="flex gap-1">
+        <div class="flex gap-1.5">
           <button class="btn flex-1 justify-center" title="{t('edit.rotateLeft')} (Shift+R)" aria-label={t("edit.rotateLeft")} onclick={() => rotate(-1)}>
-            <RotateCcw size={14} strokeWidth={1.5} />
+            <RotateCcw size={14} strokeWidth={1.75} />
           </button>
           <button class="btn flex-1 justify-center" title="{t('edit.rotateRight')} (R)" aria-label={t("edit.rotateRight")} onclick={() => rotate(1)}>
-            <RotateCw size={14} strokeWidth={1.5} />
+            <RotateCw size={14} strokeWidth={1.75} />
           </button>
           <button
-            class="btn flex-1 justify-center {cropMode ? 'border-amber text-amber' : ''}"
+            class="btn flex-1 justify-center {cropMode ? 'border-accent bg-accent-soft text-accent' : ''}"
             title="{t('edit.crop')} (C)"
             aria-pressed={cropMode}
             onclick={() => (cropMode = !cropMode)}
           >
-            <Crop size={14} strokeWidth={1.5} />{t("edit.crop")}
+            <Crop size={14} strokeWidth={1.75} />{t("edit.crop")}
           </button>
         </div>
         {#if cropMode}
           <div class="flex flex-wrap gap-1" role="group" aria-label={t("edit.ratio")}>
             {#each RATIOS as r (r.key)}
               <button
-                class="btn h-6 px-2 text-xs {ratio === r.key ? 'border-amber text-amber' : ''}"
+                class="btn h-6 px-2 text-xs {ratio === r.key ? 'border-accent bg-accent-soft text-accent' : ''}"
                 aria-pressed={ratio === r.key}
                 onclick={() => chooseRatio(r.key)}
               >
@@ -534,11 +534,11 @@
         </label>
       </section>
 
-      <section class="space-y-2">
+      <section class="space-y-2.5">
         <div class="flex items-center justify-between">
           <h2 class="label">{t("edit.light")}</h2>
           <button class="btn h-6 px-2 text-xs" title="A" onclick={auto}>
-            <SunMedium size={12} strokeWidth={1.5} />{t("edit.auto")}
+            <SunMedium size={12} strokeWidth={1.75} />{t("edit.auto")}
           </button>
         </div>
         {#each sliders as s (s.key)}
@@ -557,7 +557,7 @@
             />
           </label>
         {/each}
-        <button class="btn h-6 w-full justify-center text-xs {compare ? 'border-amber text-amber' : ''}" aria-pressed={compare} title="\" onclick={() => (compare = !compare)}>
+        <button class="btn h-7 w-full justify-center text-xs {compare ? 'border-accent bg-accent-soft text-accent' : ''}" aria-pressed={compare} title="\" onclick={() => (compare = !compare)}>
           {t("edit.compare")}
         </button>
       </section>

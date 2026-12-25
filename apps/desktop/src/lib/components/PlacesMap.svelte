@@ -188,7 +188,7 @@
     {#each groups as c (c.members[0]?.id)}
       {@const s = markerSize(c.count)}
       <button
-        class="absolute flex items-center justify-center border border-canvas bg-amber text-2xs font-medium text-amber-ink hover:outline hover:outline-1 hover:outline-ink"
+        class="absolute flex items-center justify-center rounded-full border-2 border-canvas bg-accent text-2xs font-semibold text-accent-ink shadow-md transition-transform hover:scale-110 hover:ring-2 hover:ring-accent/40 focus-visible:ring-2 focus-visible:ring-accent"
         style:left="{c.x - s / 2}px"
         style:top="{c.y - s / 2}px"
         style:width="{s}px"
@@ -208,7 +208,7 @@
       {@const first = hover.members[0]}
       {@const s = markerSize(hover.count)}
       <div
-        class="pointer-events-none absolute z-10 w-52 border border-line bg-surface"
+        class="glass pointer-events-none absolute z-10 w-52 overflow-hidden rounded-xl border border-line shadow-lg"
         style:left="{Math.min(Math.max(8, hover.x - 104), w - 216)}px"
         style:top="{hover.y - s / 2 - 8 > 190 ? hover.y - s / 2 - 8 : hover.y + s / 2 + 8}px"
         style:transform={hover.y - s / 2 - 8 > 190 ? "translateY(-100%)" : ""}
@@ -217,13 +217,13 @@
           {#if first.place.cover}
             <img src={catalog.backend.thumbUrl("sm", first.place.cover)} alt="" class="aspect-[3/2] w-full bg-raised object-cover" />
           {/if}
-          <div class="flex flex-col gap-0.5 p-2">
-            <span class="truncate text-sm text-ink">{first.place.title}</span>
+          <div class="flex flex-col gap-0.5 p-2.5">
+            <span class="truncate text-sm font-medium text-ink">{first.place.title}</span>
             {#if first.place.subtitle}<span class="truncate text-xs text-ink-2">{first.place.subtitle}</span>{/if}
             <span class="data text-2xs text-ink-3">{t("map.photos", { n: count(first.count) })}</span>
           </div>
         {:else}
-          <div class="flex flex-col gap-1 p-2">
+          <div class="flex flex-col gap-1 p-2.5">
             <span class="data text-2xs text-ink-3">{label(hover)}</span>
             {#each [...hover.members].sort((a, b) => b.count - a.count).slice(0, 5) as m (m.id)}
               <div class="flex justify-between gap-2 text-xs">
@@ -240,9 +240,9 @@
 
   {#if pins && pins.length === 0}
     <div class="absolute inset-0 flex items-center justify-center">
-      <div class="flex max-w-sm flex-col items-start gap-2 border border-line bg-surface p-4">
-        <p class="text-sm text-ink">{t("map.empty")}</p>
-        <p class="text-xs text-ink-2">{t("map.emptyHint")}</p>
+      <div class="flex max-w-sm flex-col items-start gap-2.5 rounded-xl border border-line bg-surface p-5 shadow-md">
+        <p class="text-sm font-semibold text-ink">{t("map.empty")}</p>
+        <p class="text-xs leading-relaxed text-ink-2">{t("map.emptyHint")}</p>
         <button
           class="btn"
           onclick={() => {
@@ -254,15 +254,15 @@
     </div>
   {/if}
 
-  <div class="absolute top-3 right-3 flex flex-col border border-line bg-surface">
-    <button class="btn btn-ghost h-7 px-2" onclick={() => zoomBy(2)} aria-label={t("map.zoomIn")} title={t("map.zoomIn")}>
-      <Plus size={14} strokeWidth={1.5} />
+  <div class="glass absolute top-3 right-3 flex flex-col gap-0.5 rounded-xl border border-line p-1 shadow-md">
+    <button class="btn btn-ghost size-7 justify-center rounded-lg p-0" onclick={() => zoomBy(2)} aria-label={t("map.zoomIn")} title={t("map.zoomIn")}>
+      <Plus size={14} strokeWidth={1.75} />
     </button>
-    <button class="btn btn-ghost h-7 px-2" onclick={() => zoomBy(0.5)} aria-label={t("map.zoomOut")} title={t("map.zoomOut")}>
-      <Minus size={14} strokeWidth={1.5} />
+    <button class="btn btn-ghost size-7 justify-center rounded-lg p-0" onclick={() => zoomBy(0.5)} aria-label={t("map.zoomOut")} title={t("map.zoomOut")}>
+      <Minus size={14} strokeWidth={1.75} />
     </button>
-    <button class="btn btn-ghost h-7 px-2" onclick={refit} aria-label={t("map.fit")} title={t("map.fit")}>
-      <Maximize size={14} strokeWidth={1.5} />
+    <button class="btn btn-ghost size-7 justify-center rounded-lg p-0" onclick={refit} aria-label={t("map.fit")} title={t("map.fit")}>
+      <Maximize size={14} strokeWidth={1.75} />
     </button>
   </div>
 

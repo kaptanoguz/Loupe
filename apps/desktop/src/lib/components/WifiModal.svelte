@@ -148,8 +148,8 @@
           </span>
           <button class="btn" onclick={refresh} aria-label={t("wifi.newCode")}><RefreshCw size={14} strokeWidth={1.5} />{t("wifi.newCode")}</button>
         </div>
-        <div class="h-px w-full bg-line">
-          <div class="h-px bg-amber" style:width="{qr ? (100 * remaining) / Math.max(1, qr.ttlSecs) : 0}%"></div>
+        <div class="h-1 w-full overflow-hidden rounded-full bg-line">
+          <div class="h-full rounded-full bg-accent transition-all" style:width="{qr ? (100 * remaining) / Math.max(1, qr.ttlSecs) : 0}%"></div>
         </div>
         <p class="text-xs text-ink-2">
           {t("wifi.scanHint", { n: qr?.ttlSecs ?? 60 })}
@@ -223,7 +223,7 @@
                     {#each POLICIES as p (p.key)}<option value={p.key}>{p.name}</option>{/each}
                   </select>
                   {#if confirmRevoke === d.id}
-                    <button class="btn h-6 border-amber text-amber" onclick={() => revoke(d.id)}>{t("common.remove")}</button>
+                    <button class="btn h-6 border-danger/50 text-danger hover:bg-danger-soft" onclick={() => revoke(d.id)}>{t("common.remove")}</button>
                     <button class="btn btn-ghost h-6" onclick={() => (confirmRevoke = null)}>{t("common.cancel")}</button>
                   {:else}
                     <button class="btn h-6" onclick={() => (confirmRevoke = d.id)}>{t("wifi.revoke")}</button>
