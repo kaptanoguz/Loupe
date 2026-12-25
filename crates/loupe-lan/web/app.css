@@ -1,17 +1,19 @@
 /* Loupe mobil aktarım sayfası: modern, yumuşak geçişli karanlık arayüz. */
 
 :root {
-  --canvas: #0f1115;
-  --surface: #161920;
-  --raised: #1e222b;
-  --line: #2a2f3a;
-  --line-strong: #3b4252;
-  --ink: #f3f4f6;
-  --ink-2: #cbd5e1;
-  --ink-3: #94a3b8;
-  --accent: #6366f1;
-  --accent-hover: #818cf8;
-  --amber: #f59e0b;
+  --canvas: #050505;
+  --surface: #0c0c0e;
+  --raised: #151518;
+  --line: #222226;
+  --line-strong: #323238;
+  --ink: #f5f5f7;
+  --ink-2: #a1a1aa;
+  --ink-3: #686872;
+  --accent: #f97316;
+  --accent-hover: #fb923c;
+  --accent-ink: #050505;
+  --danger: #ef4444;
+  --amber: #eab308;
   --radius-xs: 8px;
   --radius-sm: 12px;
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -51,7 +53,7 @@ body {
   height: 50px;
   padding: 0 16px;
   padding-top: env(safe-area-inset-top);
-  background: rgb(22 25 32 / 0.88);
+  background: rgb(12 12 14 / 0.84);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
 }
@@ -175,7 +177,7 @@ main {
 .btn-primary {
   border-color: var(--accent);
   background: var(--accent);
-  color: #ffffff;
+  color: var(--accent-ink);
 }
 
 .btn-primary:active {
@@ -285,7 +287,10 @@ main {
   color: var(--ink);
 }
 
-.list li[data-state="failed"] .state,
+.list li[data-state="failed"] .state {
+  color: var(--danger);
+}
+
 .list li[data-state="conflict"] .state {
   color: var(--amber);
 }

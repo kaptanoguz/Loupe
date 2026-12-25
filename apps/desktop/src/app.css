@@ -74,29 +74,35 @@
   --animate-*: initial;
   --perspective-*: initial;
 
-  /* ── 2. Koyu Tema (Varsayılan) ─────────────────────────────────────────── */
-  --color-canvas: #0b0d11;
-  --color-surface: #12161d;
-  --color-raised: #1a202b;
-  --color-line: #252c39;
-  --color-line-strong: #374154;
+  /* ── 2. Koyu Tema (Varsayılan — Gerçek Siyah / Stüdyo Turuncusu) ───────── */
+  --color-stage: #000000;
+  --color-canvas: #050505;
+  --color-surface: #0c0c0e;
+  --color-raised: #151518;
+  --color-elevated: #1d1d21;
+  --color-line: #222226;
+  --color-line-strong: #323238;
 
   /* Metin */
-  --color-ink: #f4f6fb;
-  --color-ink-2: #a0a9ba;
-  --color-ink-3: #6c768a;
+  --color-ink: #f5f5f7;
+  --color-ink-2: #a1a1aa;
+  --color-ink-3: #686872;
 
-  /* Birincil Vurgu (Immich tarzı yumuşak çivit/indigo) */
-  --color-accent: #6366f1;
-  --color-accent-hover: #4f46e5;
-  --color-accent-soft: rgb(99 102 241 / 0.15);
-  --color-accent-ink: #ffffff;
+  /* Birincil Vurgu (Leica / stüdyo turuncusu) */
+  --color-accent: #f97316;
+  --color-accent-hover: #fb923c;
+  --color-accent-soft: rgb(249 115 22 / 0.14);
+  --color-accent-ring: rgb(249 115 22 / 0.35);
+  --color-accent-ink: #050505;
 
-  /* Favori Kalbi (mercan/gül) ve Uyarı/Tehlike (kehribar) */
+  /* Anlamsal Renkler: Tehlike (kırmızı), Uyarı (sarı-altın), Başarı (zümrüt), Favori (gül) */
+  --color-danger: #ef4444;
+  --color-danger-soft: rgb(239 68 68 / 0.14);
+  --color-danger-ink: #ffffff;
   --color-heart: #f43f5e;
   --color-emerald: #10b981;
-  --color-amber: #f59e0b;
-  --color-amber-ink: #0b0d11;
+  --color-amber: #eab308;
+  --color-amber-ink: #050505;
 
   /* ── 3. Yumuşak ve zarif köşe yarıçapları ──────────────────────────────── */
   --radius-xs: 6px;
@@ -106,10 +112,10 @@
   --radius-xl: 24px;
   --radius-full: 9999px;
 
-  /* ── 4. Zarif derinlik gölgeleri ve bulanıklık ─────────────────────────── */
-  --shadow-sm: 0 2px 8px rgb(0 0 0 / 0.16);
-  --shadow-md: 0 10px 28px rgb(0 0 0 / 0.26);
-  --shadow-lg: 0 22px 54px rgb(0 0 0 / 0.38);
+  /* ── 4. Kontrollü derinlik gölgeleri ve bulanıklık ─────────────────────── */
+  --shadow-sm: 0 2px 8px rgb(0 0 0 / 0.32);
+  --shadow-md: 0 10px 28px rgb(0 0 0 / 0.44);
+  --shadow-lg: 0 24px 56px rgb(0 0 0 / 0.62);
   --blur-sm: 8px;
   --blur-md: 16px;
   --blur-lg: 24px;
@@ -153,45 +159,53 @@
 @layer base {
   :root {
     color-scheme: dark;
-    --glass-bg: rgb(18 22 29 / 0.82);
-    --scrim-bg: rgb(6 8 12 / 0.68);
-    --badge-bg: rgb(11 13 17 / 0.68);
-    --badge-ink: #f8fafc;
+    --glass-bg: rgb(12 12 14 / 0.84);
+    --glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.05);
+    --scrim-bg: rgb(0 0 0 / 0.76);
+    --badge-bg: rgb(5 5 5 / 0.74);
+    --badge-ink: #f5f5f7;
     font-feature-settings: "ss01", "cv11";
     -webkit-text-size-adjust: 100%;
   }
 
-  /* ── Açık Tema (Light Mode) ────────────────────────────────────────────── */
+  /* ── Açık Tema (Light Mode — Sıcak Nötr Kağıt / Yanık Turuncu) ─────────── */
   :root[data-theme="light"] {
     color-scheme: light;
-    --color-canvas: #f7f8fc;
+    --color-stage: #f2f2f4;
+    --color-canvas: #fafafa;
     --color-surface: #ffffff;
-    --color-raised: #eef1f7;
-    --color-line: #e2e7f1;
-    --color-line-strong: #cbd3e3;
+    --color-raised: #f2f2f4;
+    --color-elevated: #e8e8ec;
+    --color-line: #e4e4e7;
+    --color-line-strong: #d4d4d8;
 
-    --color-ink: #0f172a;
-    --color-ink-2: #475569;
-    --color-ink-3: #64748b;
+    --color-ink: #09090b;
+    --color-ink-2: #52525b;
+    --color-ink-3: #71717a;
 
-    --color-accent: #4f46e5;
-    --color-accent-hover: #4338ca;
-    --color-accent-soft: rgb(79 70 229 / 0.11);
+    --color-accent: #ea580c;
+    --color-accent-hover: #c2410c;
+    --color-accent-soft: rgb(234 88 12 / 0.10);
+    --color-accent-ring: rgb(234 88 12 / 0.30);
     --color-accent-ink: #ffffff;
 
+    --color-danger: #dc2626;
+    --color-danger-soft: rgb(220 38 38 / 0.10);
+    --color-danger-ink: #ffffff;
     --color-heart: #e11d48;
     --color-emerald: #059669;
-    --color-amber: #d97706;
+    --color-amber: #ca8a04;
     --color-amber-ink: #ffffff;
 
-    --shadow-sm: 0 2px 8px rgb(15 23 42 / 0.06);
-    --shadow-md: 0 10px 28px rgb(15 23 42 / 0.10);
-    --shadow-lg: 0 22px 54px rgb(15 23 42 / 0.16);
+    --shadow-sm: 0 2px 8px rgb(0 0 0 / 0.06);
+    --shadow-md: 0 10px 28px rgb(0 0 0 / 0.10);
+    --shadow-lg: 0 22px 54px rgb(0 0 0 / 0.16);
 
-    --glass-bg: rgb(255 255 255 / 0.84);
-    --scrim-bg: rgb(15 23 42 / 0.44);
-    --badge-bg: rgb(15 23 42 / 0.66);
-    --badge-ink: #ffffff;
+    --glass-bg: rgb(255 255 255 / 0.86);
+    --glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.72);
+    --scrim-bg: rgb(9 9 11 / 0.44);
+    --badge-bg: rgb(9 9 11 / 0.72);
+    --badge-ink: #fafafa;
   }
 
   html,
@@ -294,6 +308,7 @@
 
 @utility glass {
   background: var(--glass-bg);
+  box-shadow: var(--glass-highlight);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
@@ -379,40 +394,61 @@
     color: var(--color-ink-3);
   }
 
-  /* Kaydırıcı (düzenleme): 1px iz, 10px kare tutamak; sıfır noktası yok, değer yanında monospace */
+  /* Kaydırıcı (düzenleme): ince yuvarlatılmış iz, hassas tutamak, odakta/hover'da turuncu vurgu */
   .slider {
     appearance: none;
-    height: 16px;
+    height: 18px;
     background: transparent;
+    cursor: pointer;
   }
   .slider::-webkit-slider-runnable-track {
-    height: 1px;
+    height: 2px;
+    border-radius: var(--radius-full);
     background: var(--color-line-strong);
   }
   .slider::-webkit-slider-thumb {
     appearance: none;
-    width: 10px;
-    height: 10px;
+    width: 12px;
+    height: 12px;
     margin-top: -5px;
-    border: 1px solid var(--color-canvas);
+    border: 2px solid var(--color-canvas);
+    border-radius: var(--radius-full);
     background: var(--color-ink);
+    transition: background-color 140ms var(--ease-out), transform 140ms var(--ease-out);
+  }
+  .slider:hover::-webkit-slider-thumb,
+  .slider:active::-webkit-slider-thumb {
+    background: var(--color-accent);
+    transform: scale(1.1);
   }
   .slider:focus-visible {
     outline: none;
   }
   .slider:focus-visible::-webkit-slider-thumb {
-    background: var(--color-amber);
+    background: var(--color-accent);
+    box-shadow: 0 0 0 3px var(--color-accent-ring);
   }
   .slider::-moz-range-track {
-    height: 1px;
+    height: 2px;
+    border-radius: var(--radius-full);
     background: var(--color-line-strong);
   }
   .slider::-moz-range-thumb {
-    width: 10px;
-    height: 10px;
-    border: 1px solid var(--color-canvas);
-    border-radius: 0;
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--color-canvas);
+    border-radius: var(--radius-full);
     background: var(--color-ink);
+    transition: background-color 140ms var(--ease-out), transform 140ms var(--ease-out);
+  }
+  .slider:hover::-moz-range-thumb,
+  .slider:active::-moz-range-thumb {
+    background: var(--color-accent);
+    transform: scale(1.1);
+  }
+  .slider:focus-visible::-moz-range-thumb {
+    background: var(--color-accent);
+    box-shadow: 0 0 0 3px var(--color-accent-ring);
   }
 
   /* Küçük resim hücresi: yumuşak köşeler ve zarif hover/seçim animasyonu */
@@ -462,8 +498,8 @@
     background: var(--color-emerald);
   }
   .sync-dot[data-sync="error"] {
-    border-color: var(--color-amber);
-    background: var(--color-amber);
+    border-color: var(--color-danger);
+    background: var(--color-danger);
   }
   .sync-dot[data-sync="offline"]::after {
     content: "";

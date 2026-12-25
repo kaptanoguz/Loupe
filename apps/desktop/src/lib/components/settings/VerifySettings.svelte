@@ -87,26 +87,26 @@
     <section class="border border-line" aria-label={t("verify.report")}>
       <div class="flex items-baseline justify-between border-b border-line px-3 py-2">
         <span class="text-sm text-ink">{last.library}</span>
-        <span class="data text-2xs {last.state === 'failed' ? 'text-amber' : 'text-ink-3'}">
+        <span class="data text-2xs {last.state === 'failed' ? 'text-danger' : 'text-ink-3'}">
           {STATE[last.state]} · {dateTimeMs(last.startedAt)}{last.finishedAt
             ? ` · ${clock((last.finishedAt - last.startedAt) / 1000)}`
             : ""}
         </span>
       </div>
       {#if last.state === "running" && last.total > 0}
-        <div class="h-px w-full bg-line"><div class="h-px bg-amber" style:width="{(100 * last.checked) / last.total}%"></div></div>
+        <div class="h-1 w-full overflow-hidden rounded-full bg-line"><div class="h-full rounded-full bg-accent transition-all" style:width="{(100 * last.checked) / last.total}%"></div></div>
       {/if}
       <div class="data grid grid-cols-5 text-xs">
         <div class="px-3 py-2"><div class="label">{t("verify.checked")}</div><div class="text-ink">{count(last.checked)}/{count(last.total)}</div></div>
         <div class="border-l border-line px-3 py-2"><div class="label">{t("verify.ok")}</div><div class="text-ink">{count(last.ok)}</div></div>
         <div class="border-l border-line px-3 py-2">
-          <div class="label">{t("verify.missing")}</div><div class={last.missing ? "text-amber" : "text-ink"}>{count(last.missing)}</div>
+          <div class="label">{t("verify.missing")}</div><div class={last.missing ? "text-danger" : "text-ink"}>{count(last.missing)}</div>
         </div>
         <div class="border-l border-line px-3 py-2">
-          <div class="label">{t("verify.corrupt")}</div><div class={last.mismatched ? "text-amber" : "text-ink"}>{count(last.mismatched)}</div>
+          <div class="label">{t("verify.corrupt")}</div><div class={last.mismatched ? "text-danger" : "text-ink"}>{count(last.mismatched)}</div>
         </div>
         <div class="border-l border-line px-3 py-2">
-          <div class="label">{t("verify.unreadable")}</div><div class={last.unreadable ? "text-amber" : "text-ink"}>{count(last.unreadable)}</div>
+          <div class="label">{t("verify.unreadable")}</div><div class={last.unreadable ? "text-danger" : "text-ink"}>{count(last.unreadable)}</div>
         </div>
       </div>
       <div class="data border-t border-line px-3 py-1 text-2xs text-ink-3">{t("verify.read", { size: bytes(last.bytesRead) })}</div>
@@ -126,7 +126,7 @@
               <td>{r.library}</td>
               <td>{STATE[r.state]}</td>
               <td class="text-right">{count(r.checked)}</td>
-              <td class="text-right {problems(r) ? 'text-amber' : ''}">{t("verify.problems", { n: count(problems(r)) })}</td>
+              <td class="text-right {problems(r) ? 'text-danger' : ''}">{t("verify.problems", { n: count(problems(r)) })}</td>
             </tr>
           {/each}
         </tbody>

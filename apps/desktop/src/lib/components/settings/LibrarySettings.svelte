@@ -110,7 +110,7 @@
             onkeydown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
           />
           {#if l.primary}
-            <span class="border border-amber px-1 text-2xs text-amber">{t("import.primary")}</span>
+            <span class="rounded-full border border-accent/40 bg-accent-soft px-2 py-0.5 text-2xs font-medium text-accent">{t("import.primary")}</span>
           {:else if l.managed}
             <button class="btn h-6" disabled={busy || l.state !== "online"} onclick={() => update(l, { primary: true }, t("lib.nowPrimary", { name: l.name }))}
               >{t("lib.makePrimary")}</button
@@ -142,14 +142,14 @@
               />
               {#each DATE_PATTERNS as p (p.value)}
                 <button
-                  class="btn h-6 flex-1 px-1 text-xs {lay.date === p.value ? 'border-amber text-ink' : 'text-ink-2'}"
+                  class="btn h-6 flex-1 px-1 text-xs {lay.date === p.value ? 'border-accent bg-accent-soft text-accent' : 'text-ink-2'}"
                   aria-pressed={lay.date === p.value}
                   onclick={() => setLayout(l, { date: p.value })}>{p.label}</button
                 >
               {/each}
             </div>
             {#if problem}
-              <p class="text-2xs text-amber">{problem}</p>
+              <p class="text-2xs text-danger">{problem}</p>
             {:else if l.root}
               <p class="data text-2xs break-all text-ink-3">{previewPath(l.root, template, "IMG_1234.HEIC")}</p>
             {/if}
@@ -167,7 +167,7 @@
             <span class="label w-36">{t("lib.defaultMode")}</span>
             {#each MODES as m (m.key)}
               <button
-                class="btn h-6 flex-1 text-xs {l.defaultImportMode === m.key ? 'border-amber text-ink' : 'text-ink-2'}"
+                class="btn h-6 flex-1 text-xs {l.defaultImportMode === m.key ? 'border-accent bg-accent-soft text-accent' : 'text-ink-2'}"
                 aria-pressed={l.defaultImportMode === m.key}
                 disabled={busy}
                 onclick={() => update(l, { defaultImportMode: m.key }, t("lib.modeSaved", { name: l.name, mode: m.name }))}
@@ -183,7 +183,7 @@
               >{t("sidebar.removeBody", { n: count(l.mediaCount) })}</span
             >
             <button class="btn h-6" onclick={() => (confirming = null)}>{t("common.cancel")}</button>
-            <button class="btn h-6 border-amber text-amber" disabled={busy} onclick={() => remove(l)}>{t("common.remove")}</button>
+            <button class="btn h-6 border-danger/50 text-danger hover:bg-danger-soft" disabled={busy} onclick={() => remove(l)}>{t("common.remove")}</button>
           {:else}
             <button class="btn btn-ghost h-6 text-ink-3" onclick={() => (confirming = l.id)}
               ><FolderMinus size={12} strokeWidth={1.5} />{t("lib.removeFromLoupe")}</button

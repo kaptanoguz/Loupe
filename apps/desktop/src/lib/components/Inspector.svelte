@@ -280,7 +280,7 @@
             <li class="rounded-lg border border-line bg-raised/50 p-2 text-xs">
               <div class="flex items-center justify-between">
                 <span class="font-medium text-ink">{s.target}</span>
-                <span class="data {s.state === 'error' || s.state === 'conflict' ? 'text-amber' : 'text-emerald'}">
+                <span class="data {s.state === 'error' ? 'text-danger' : s.state === 'conflict' ? 'text-amber' : 'text-emerald'}">
                   {SYNC_TEXT[s.state] ?? s.state}
                 </span>
               </div>

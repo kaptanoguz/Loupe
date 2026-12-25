@@ -209,7 +209,7 @@
       {#each group as e (e.label)}
         <button
           class="flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors hover:bg-raised focus-visible:bg-raised focus-visible:outline-none {e.danger
-            ? 'text-amber'
+            ? 'text-danger hover:bg-danger-soft focus-visible:bg-danger-soft'
             : 'text-ink'}"
           role="menuitem"
           onclick={() => choose(e)}

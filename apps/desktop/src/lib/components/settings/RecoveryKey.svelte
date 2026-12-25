@@ -163,7 +163,7 @@
           {#if checkResult === true}
             <span class="text-sm text-ink">{t("rk.match")}</span>
           {:else if checkResult === false}
-            <span class="text-sm text-amber">{t("rk.noMatch")}</span>
+            <span class="text-sm text-danger">{t("rk.noMatch")}</span>
           {/if}
         </div>
       </section>

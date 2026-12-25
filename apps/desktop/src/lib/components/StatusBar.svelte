@@ -46,7 +46,7 @@
 
 <footer class="statusbar flex shrink-0 items-center gap-4" aria-label={t("status.label")}>
   <span>{t("status.photos", { n: count(st?.totalMedia ?? catalog.total) })}</span>
-  <span class={st && (st.queue.failed > 0 || st.queue.dead > 0) ? "text-amber" : ""}>
+  <span class={st && (st.queue.failed > 0 || st.queue.dead > 0) ? "text-danger" : ""}>
     {t("status.jobs", { n: count(queue) })}{st && st.queue.running > 0 ? t("status.running", { n: st.queue.running }) : ""}{st &&
     st.queue.dead > 0
       ? t("status.failed", { n: st.queue.dead })
@@ -69,7 +69,7 @@
     >
   {/if}
   <span class="min-w-0 flex-1 truncate text-right text-ink">
-    {#if catalog.error}<span class="text-amber" title={catalog.error}>{catalog.error}</span>{:else if catalog.notice}<span
+    {#if catalog.error}<span class="text-danger" title={catalog.error}>{catalog.error}</span>{:else if catalog.notice}<span
         class="text-ink"
         role="status">{catalog.notice}</span
       >{:else}{selection}{/if}

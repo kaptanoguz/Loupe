@@ -250,8 +250,8 @@
 
       {#if models.job.running}
         <div class="flex flex-col gap-1" aria-live="polite">
-          <div class="h-px w-full bg-line">
-            <div class="h-px bg-amber" style:width={pct(models.job.done, models.job.total)}></div>
+          <div class="h-1 w-full overflow-hidden rounded-full bg-line">
+            <div class="h-full rounded-full bg-accent transition-all" style:width={pct(models.job.done, models.job.total)}></div>
           </div>
           <div class="data flex justify-between text-2xs text-ink-2">
             <span class="truncate">{models.job.source ?? "…"} · {PHASE_NAMES[models.job.phase ?? ""] ?? t("ai.preparing")}</span>
@@ -272,9 +272,11 @@
               <td
                 class="px-3 py-1.5 text-right {f.state === 'verified'
                   ? 'text-ink'
-                  : f.state === 'corrupt' || f.state === 'incomplete'
-                    ? 'text-amber'
-                    : 'text-ink-3'}"
+                  : f.state === 'corrupt'
+                    ? 'text-danger'
+                    : f.state === 'incomplete'
+                      ? 'text-amber'
+                      : 'text-ink-3'}"
               >
                 {STATE_NAMES[f.state]}
               </td>
@@ -284,10 +286,10 @@
       </table>
 
       {#each models.job.failed as f (f.source)}
-        <p class="border border-amber px-3 py-2 text-xs text-amber">{f.files.join(", ")}: {f.reason}</p>
+        <p class="rounded-lg border border-danger/50 bg-danger-soft px-3 py-2 text-xs text-danger">{f.files.join(", ")}: {f.reason}</p>
       {/each}
       {#if models.job.error && !models.job.running}
-        <p class="text-xs text-amber">{t("ai.downloadStopped", { error: models.job.error })}</p>
+        <p class="text-xs text-danger">{t("ai.downloadStopped", { error: models.job.error })}</p>
       {/if}
       {#if !models.onnxBuild}
         <p class="text-xs text-ink-3">
@@ -318,8 +320,8 @@
 
       {#if geo.job.running}
         <div class="flex flex-col gap-1" aria-live="polite">
-          <div class="h-px w-full bg-line">
-            <div class="h-px bg-amber" style:width={pct(geo.job.done, geo.job.total)}></div>
+          <div class="h-1 w-full overflow-hidden rounded-full bg-line">
+            <div class="h-full rounded-full bg-accent transition-all" style:width={pct(geo.job.done, geo.job.total)}></div>
           </div>
           <div class="data flex justify-between text-2xs text-ink-2">
             <span>{GEO_PHASES[geo.job.phase ?? ""] ?? t("ai.preparing")}</span>
@@ -340,7 +342,7 @@
       </div>
 
       {#if geo.job.error && !geo.job.running}
-        <p class="text-xs text-amber">{t("geo.failed", { error: geo.job.error })}</p>
+        <p class="text-xs text-danger">{t("geo.failed", { error: geo.job.error })}</p>
       {/if}
       <p class="text-2xs text-ink-3">{t("geo.hint")}</p>
       <label class="flex items-start gap-2 text-sm text-ink-2">

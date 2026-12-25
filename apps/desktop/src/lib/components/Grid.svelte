@@ -287,7 +287,7 @@
                 </button>
               {/if}
               <button
-                class="btn h-7 border-amber/40 text-xs text-amber"
+                class="btn h-7 border-danger/40 text-xs text-danger hover:bg-danger-soft"
                 onclick={() => (catalog.overlay = "empty_trash")}
               >
                 <Trash2 size={13} strokeWidth={1.75} />{t("trash.emptyAction")}
