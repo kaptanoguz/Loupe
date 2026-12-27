@@ -136,10 +136,12 @@
     <ul class="px-2">
       {#each catalog.sidebar?.libraries ?? [] as lib (lib.id)}
         {@const view = libraryView(lib.id)}
+        {@const isAct = active(view)}
         <li class="group relative">
           <button
-            class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-raised"
-            class:bg-raised={active(view)}
+            class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors {isAct
+              ? 'bg-accent-soft text-accent'
+              : 'hover:bg-raised'}"
             onclick={() => catalog.open(view)}
             title={libTitle(lib)}
           >
@@ -147,12 +149,12 @@
               class="size-2 shrink-0 rounded-full {lib.state === 'online'
                 ? 'bg-emerald'
                 : lib.state === 'error'
-                  ? 'bg-amber'
+                  ? 'bg-danger'
                   : 'border border-ink-3'}"
               aria-label={lib.state}
             ></span>
             <span class="min-w-0 flex-1">
-              <span class="block truncate text-sm font-medium {lib.state === 'online' ? 'text-ink' : 'text-ink-3'}">{lib.name}</span>
+              <span class="block truncate text-sm font-medium {isAct ? 'text-accent' : lib.state === 'online' ? 'text-ink' : 'text-ink-3'}">{lib.name}</span>
               <span class="data block truncate text-2xs text-ink-3">
                 {shortUuid(lib.volumeUuid ?? lib.uuid)} · {lib.state === "online"
                   ? t("sidebar.free", { size: bytes(lib.freeBytes) })
@@ -175,7 +177,7 @@
                 {t("sidebar.removeBody", { n: count(lib.mediaCount) })}
               </p>
               <div class="mt-2 flex gap-2">
-                <button class="btn btn-primary" disabled={removing} onclick={() => remove(lib.id)}>
+                <button class="btn btn-danger" disabled={removing} onclick={() => remove(lib.id)}>
                   {removing ? t("sidebar.removing") : t("common.remove")}
                 </button>
                 <button class="btn" disabled={removing} onclick={() => (confirming = null)}>{t("common.cancel")}</button>
