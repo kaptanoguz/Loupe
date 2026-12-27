@@ -117,9 +117,9 @@
   const complete = $derived(draft ? draft.challenge.every((g) => (answers[g] ?? "").trim().length === (draft?.groups[g]?.length ?? 4)) : false);
 </script>
 
-<div class="flex flex-col gap-4 p-4">
+<div class="flex flex-col gap-5 p-5">
   {#if step === "status"}
-    <section class="flex flex-col gap-2">
+    <section class="flex flex-col gap-2.5 rounded-xl border border-line bg-raised/40 p-4">
       <h2 class="label">{t("rk.title")}</h2>
       {#if enc?.configured}
         <dl class="kv gap-y-1">
@@ -130,10 +130,10 @@
           <dt>{t("rk.created")}</dt>
           <dd>{dateTimeMs(enc.createdAt)}</dd>
           <dt>{t("rk.deviceKey")}</dt>
-          <dd>{enc.deviceKey ? t("rk.present") : t("ai.missing")}</dd>
+          <dd class={enc.deviceKey ? "text-emerald" : "text-danger"}>{enc.deviceKey ? t("rk.present") : t("ai.missing")}</dd>
         </dl>
       {:else if enc}
-        <p class="text-sm text-ink-2">
+        <p class="text-sm leading-relaxed text-ink-2">
           {t("rk.intro")}
         </p>
       {/if}
@@ -145,10 +145,10 @@
     </section>
 
     {#if enc?.configured}
-      <section class="flex flex-col gap-2 border-t border-line pt-4">
+      <section class="flex flex-col gap-2.5 rounded-xl border border-line bg-raised/40 p-4">
         <h2 class="label">{t("rk.checkTitle")}</h2>
         <textarea
-          class="input data h-16 py-1 text-xs"
+          class="input data h-16 py-2 text-xs"
           bind:value={checkInput}
           oninput={() => (checkResult = null)}
           placeholder="AGE-SECRET-KEY-1…"
@@ -158,26 +158,26 @@
         ></textarea>
         <div class="flex items-center gap-3">
           <button class="btn" onclick={check} disabled={!checkInput.trim()}>
-            <ShieldCheck size={14} strokeWidth={1.5} />{t("rk.check")}
+            <ShieldCheck size={14} strokeWidth={1.75} />{t("rk.check")}
           </button>
           {#if checkResult === true}
-            <span class="text-sm text-ink">{t("rk.match")}</span>
+            <span class="text-sm font-medium text-emerald">{t("rk.match")}</span>
           {:else if checkResult === false}
-            <span class="text-sm text-amber">{t("rk.noMatch")}</span>
+            <span class="text-sm font-medium text-danger">{t("rk.noMatch")}</span>
           {/if}
         </div>
       </section>
     {/if}
   {:else if step === "show" && draft}
-    <section class="flex flex-col gap-3">
+    <section class="flex flex-col gap-3 rounded-xl border border-line bg-raised/40 p-4">
       <h2 class="label">{t("rk.writeDown")}</h2>
       {#if draft.replaces}
-        <p class="border border-amber px-3 py-2 text-xs text-amber">
+        <p class="rounded-lg border border-amber/50 bg-surface px-3 py-2 text-xs text-amber">
           {t("rk.replaces")}
         </p>
       {/if}
       <div class="data text-xs text-ink-3">{draft.prefix}</div>
-      <ol class="data grid grid-cols-5 gap-x-3 gap-y-1 border border-line p-3" aria-label={t("rk.groups")}>
+      <ol class="data grid grid-cols-5 gap-x-3 gap-y-1.5 rounded-xl border border-line bg-surface p-3.5" aria-label={t("rk.groups")}>
         {#each draft.groups as g, i (i)}
           <li class="flex gap-2 text-sm">
             <span class="w-5 text-right text-2xs leading-5 text-ink-3">{i + 1}</span><span class="text-ink">{g}</span>
@@ -185,8 +185,8 @@
         {/each}
       </ol>
       <div class="flex flex-wrap items-center gap-2">
-        <button class="btn" onclick={copy}><Copy size={14} strokeWidth={1.5} />{copied ? t("rk.copied") : t("rk.copy")}</button>
-        <button class="btn" onclick={exportFile}><Download size={14} strokeWidth={1.5} />{t("rk.saveFile")}</button>
+        <button class="btn" onclick={copy}><Copy size={14} strokeWidth={1.75} />{copied ? t("rk.copied") : t("rk.copy")}</button>
+        <button class="btn" onclick={exportFile}><Download size={14} strokeWidth={1.75} />{t("rk.saveFile")}</button>
         {#if saved}<span class="data truncate text-2xs text-ink-3">{saved}</span>{/if}
         <span class="flex-1"></span>
         <button class="btn btn-ghost" onclick={cancel}>{t("common.cancel")}</button>
@@ -194,7 +194,7 @@
       </div>
     </section>
   {:else if step === "challenge" && draft}
-    <section class="flex flex-col gap-3">
+    <section class="flex flex-col gap-3 rounded-xl border border-line bg-raised/40 p-4">
       <h2 class="label">{t("rk.confirmTitle")}</h2>
       <p class="text-sm text-ink-2">{t("rk.enterGroups")}</p>
       <div class="flex gap-3">

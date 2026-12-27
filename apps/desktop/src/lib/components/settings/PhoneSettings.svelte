@@ -75,7 +75,7 @@
     <h2 class="label">{t("phone.wifiTitle")}</h2>
     <dl class="kv data text-2xs">
       <dt>{t("phone.server")}</dt>
-      <dd class={lan?.state === "listening" ? "text-emerald" : "text-amber"}>
+      <dd class={lan?.state === "listening" ? "text-emerald" : lan?.state === "error" ? "text-danger" : "text-amber"}>
         {lan ? STATE[lan.state] : "—"}{lan?.port ? ` · ${t("phone.port", { n: lan.port })}` : ""}
       </dd>
       <dt>{t("phone.target")}</dt>

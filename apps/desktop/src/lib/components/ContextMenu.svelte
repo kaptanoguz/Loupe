@@ -192,7 +192,7 @@
 >
   <div
     bind:this={el}
-    class="glass fixed flex min-w-56 flex-col rounded-xl border border-line p-1.5 text-sm shadow-lg"
+    class="glass fixed flex min-w-56 flex-col rounded-xl border border-line-strong p-1.5 text-sm shadow-lg"
     style:left="{pos.left}px"
     style:top="{pos.top}px"
     role="menu"
@@ -208,9 +208,9 @@
       {#if g > 0}<div class="my-1 border-t border-line"></div>{/if}
       {#each group as e (e.label)}
         <button
-          class="flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors hover:bg-raised focus-visible:bg-raised focus-visible:outline-none {e.danger
-            ? 'text-amber'
-            : 'text-ink'}"
+          class="flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors focus-visible:outline-none {e.danger
+            ? 'text-danger hover:bg-danger-soft focus-visible:bg-danger-soft'
+            : 'text-ink hover:bg-raised focus-visible:bg-raised'}"
           role="menuitem"
           onclick={() => choose(e)}
         >

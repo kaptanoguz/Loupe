@@ -147,7 +147,7 @@
 </script>
 
 <div
-  class="absolute inset-0 z-10 flex flex-col bg-canvas"
+  class="absolute inset-0 z-10 flex flex-col bg-stage"
   role="dialog"
   aria-label="Loupe"
   aria-modal="true"
@@ -191,7 +191,7 @@
             <RotateCcw size={14} strokeWidth={1.75} />{t("sel.restore")}
           </button>
           <button
-            class="btn h-8 rounded-full border-amber/40 px-3 text-xs text-amber"
+            class="btn h-8 rounded-full border-danger/40 px-3 text-xs text-danger hover:border-danger hover:bg-danger-soft"
             onclick={() => (catalog.overlay = "trash")}
           >
             <Trash2 size={14} strokeWidth={1.75} />{t("sel.purge")}
@@ -219,7 +219,7 @@
             {/if}
           </button>
           <button
-            class="btn btn-ghost size-8 justify-center rounded-full p-0 text-ink-2 hover:text-amber"
+            class="btn btn-ghost size-8 justify-center rounded-full p-0 text-ink-2 hover:text-danger"
             title={t("menu.trash")}
             aria-label={t("menu.trash")}
             onclick={() => void catalog.softTrash([item.id])}
@@ -229,7 +229,7 @@
         {/if}
 
         <button
-          class="btn btn-ghost size-8 justify-center rounded-full p-0 {catalog.inspectorOpen ? 'bg-raised text-accent' : 'text-ink-2'}"
+          class="btn btn-ghost size-8 justify-center rounded-full p-0 {catalog.inspectorOpen ? 'bg-accent-soft text-accent' : 'text-ink-2'}"
           title={t("loupe.info")}
           aria-label={t("loupe.info")}
           aria-pressed={catalog.inspectorOpen}

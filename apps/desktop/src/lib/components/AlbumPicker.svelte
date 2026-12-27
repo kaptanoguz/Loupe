@@ -74,13 +74,13 @@
 
 <div class="scrim fixed inset-0 z-30 flex items-center justify-center" role="presentation" onmousedown={onscrim}>
   <div
-    class="flex w-[420px] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-sm border border-line bg-surface p-4"
+    class="flex w-[420px] max-w-[calc(100vw-32px)] flex-col gap-3.5 rounded-2xl border border-line-strong bg-surface p-5 shadow-lg"
     role="dialog"
     aria-label={t("picker.label")}
     aria-modal="true"
   >
-    <h1 class="flex items-center gap-2 text-sm font-medium text-ink">
-      <BookmarkPlus size={14} strokeWidth={1.5} />{t("picker.title", { n: count(ids.length) })}
+    <h1 class="flex items-center gap-2 text-base font-semibold text-ink">
+      <BookmarkPlus size={16} strokeWidth={1.75} class="text-accent" />{t("picker.title", { n: count(ids.length) })}
     </h1>
     <input
       bind:this={field}
@@ -91,31 +91,31 @@
       aria-label={t("sidebar.albumName")}
       disabled={busy}
     />
-    <ul class="flex max-h-72 flex-col overflow-y-auto" aria-label={t("sidebar.albums")}>
+    <ul class="flex max-h-72 flex-col gap-0.5 overflow-y-auto" aria-label={t("sidebar.albums")}>
       {#if fresh}
         <li>
           <button
-            class="flex h-7 w-full items-center gap-2 px-2 text-left text-sm text-ink hover:bg-raised"
+            class="flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm text-accent transition-colors hover:bg-accent-soft"
             disabled={busy}
             onclick={() => create(fresh)}
           >
-            <Plus size={14} strokeWidth={1.5} /><span class="flex-1 truncate">{t("picker.new", { name: fresh })}</span>
+            <Plus size={14} strokeWidth={1.75} /><span class="flex-1 truncate font-medium">{t("picker.new", { name: fresh })}</span>
           </button>
         </li>
       {/if}
       {#each shown as a (a.id)}
         <li>
           <button
-            class="flex h-7 w-full items-center gap-2 px-2 text-left text-sm text-ink-2 hover:bg-raised hover:text-ink"
+            class="flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm text-ink-2 transition-colors hover:bg-raised hover:text-ink"
             disabled={busy}
             onclick={() => pick(a.id)}
           >
-            <SquareLibrary size={14} strokeWidth={1.5} /><span class="flex-1 truncate">{a.name}</span>
+            <SquareLibrary size={14} strokeWidth={1.75} /><span class="flex-1 truncate">{a.name}</span>
             <span class="data text-2xs text-ink-3">{count(a.mediaCount)}</span>
           </button>
         </li>
       {:else}
-        {#if !fresh}<li class="px-2 py-1 text-xs text-ink-3">{t("picker.none")}</li>{/if}
+        {#if !fresh}<li class="px-2.5 py-1.5 text-xs text-ink-3">{t("picker.none")}</li>{/if}
       {/each}
     </ul>
     <div class="flex justify-end">

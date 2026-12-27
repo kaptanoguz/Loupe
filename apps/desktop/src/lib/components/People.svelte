@@ -218,7 +218,7 @@
           : ""}
       </span>
       {#if ai && ai.mode !== "off" && ai.pending.faces + ai.pending.clustering > 0}
-        <span class="data text-2xs text-amber">
+        <span class="data text-2xs {ai.paused ? 'text-amber' : 'text-accent'}">
           {ai.paused ? t("people.paused") : t("sidebar.scanning")} · {t("people.left", { n: count(ai.pending.faces) })}
         </span>
       {/if}

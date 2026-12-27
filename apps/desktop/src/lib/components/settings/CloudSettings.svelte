@@ -221,8 +221,8 @@
   }
 </script>
 
-<div class="flex flex-col gap-4 p-4">
-  <section class="flex flex-wrap items-end gap-3">
+<div class="flex flex-col gap-5 p-5">
+  <section class="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-raised/40 p-4">
     <div class="flex flex-1 flex-col gap-1">
       <span class="label">{t("cloud.credentials")}</span>
       <span class="text-sm text-ink-2">
@@ -241,27 +241,27 @@
         <button class="btn" onclick={saveGlobal}>{t("cloud.apply")}</button>
       </span>
     </label>
-    <button class="btn btn-primary" onclick={sync}><CloudUpload size={14} strokeWidth={1.5} />{t("cloud.startSync")}</button>
+    <button class="btn btn-primary" onclick={sync}><CloudUpload size={14} strokeWidth={1.75} />{t("cloud.startSync")}</button>
   </section>
 
   <section>
-    <h2 class="label flex justify-between pb-2">
+    <h2 class="label flex items-center justify-between pb-2">
       <span>{t("cloud.targets")}</span>
-      {#if !form}<button class="text-ink-2 normal-case hover:text-ink" onclick={() => (form = blank())}>{t("cloud.addTarget")}</button>{/if}
+      {#if !form}<button class="text-xs font-medium normal-case text-accent hover:underline" onclick={() => (form = blank())}>{t("cloud.addTarget")}</button>{/if}
     </h2>
-    <ul class="border border-line">
+    <ul class="overflow-hidden rounded-xl border border-line bg-raised/40">
       {#each settings?.targets ?? [] as tg, i (tg.id)}
         {@const st = statusOf.get(tg.id)}
-        <li class="flex items-center gap-3 px-3 py-2 {i > 0 ? 'border-t border-line' : ''}">
+        <li class="flex items-center gap-3 px-4 py-2.5 {i > 0 ? 'border-t border-line' : ''}">
           <div class="flex min-w-0 flex-1 flex-col">
             <span class="flex items-baseline gap-2">
-              <span class="truncate text-sm {tg.enabled ? 'text-ink' : 'text-ink-3'}">{tg.name}</span>
+              <span class="truncate text-sm font-medium {tg.enabled ? 'text-ink' : 'text-ink-3'}">{tg.name}</span>
               <span class="label">{providerSpec(tg.provider).name}</span>
-              {#if tg.encrypted}<span class="data text-2xs text-ink-2">age</span>{/if}
+              {#if tg.encrypted}<span class="data rounded-full bg-raised px-1.5 py-0.5 text-2xs text-ink-2">age</span>{/if}
             </span>
             <span class="data truncate text-2xs text-ink-3">{where(tg)}</span>
             {#if st}
-              <span class="data text-2xs {st.state === 'error' || st.state === 'needs_setup' ? 'text-amber' : 'text-ink-3'}">
+              <span class="data text-2xs {st.state === 'error' ? 'text-danger' : st.state === 'needs_setup' ? 'text-amber' : 'text-ink-3'}">
                 {st.state === "needs_setup"
                   ? t("cloud.needsKey")
                   : st.state}{st.pending > 0 ? ` · ${t("ai.queued", { n: count(st.pending) })}` : ""} · {t("cloud.synced", { n: count(st.synced) })}{st.lastError
@@ -272,31 +272,31 @@
           </div>
           <span class="data text-2xs text-ink-3">{tg.bandwidthMbps === null ? "∞" : `${tg.bandwidthMbps} MB/s`}</span>
           <button
-            class="btn h-6 {tg.enabled ? '' : 'text-ink-3'}"
+            class="btn h-7 text-xs {tg.enabled ? 'border-accent/40 bg-accent-soft text-accent' : 'text-ink-3'}"
             onclick={() => toggle(tg)}
             aria-pressed={tg.enabled}
             aria-label={tg.enabled ? t("cloud.disable", { name: tg.name }) : t("cloud.enable", { name: tg.name })}
             >{tg.enabled ? t("cloud.on") : t("cloud.off")}</button
           >
-          <button class="btn btn-ghost h-6 px-1" onclick={() => edit(tg)} aria-label={t("cloud.edit", { name: tg.name })}>
-            <Pencil size={12} strokeWidth={1.5} />
+          <button class="btn btn-ghost h-7 px-1.5" onclick={() => edit(tg)} aria-label={t("cloud.edit", { name: tg.name })}>
+            <Pencil size={12} strokeWidth={1.75} />
           </button>
           {#if confirmDelete === tg.id}
-            <button class="btn h-6 border-amber text-amber" onclick={() => remove(tg.id)}>{t("common.delete")}</button>
+            <button class="btn btn-danger h-7 text-xs" onclick={() => remove(tg.id)}>{t("common.delete")}</button>
           {:else}
-            <button class="btn btn-ghost h-6 px-1" onclick={() => (confirmDelete = tg.id)} aria-label={t("cloud.delete", { name: tg.name })}>
-              <Trash size={12} strokeWidth={1.5} />
+            <button class="btn btn-ghost h-7 px-1.5 text-ink-3 hover:text-danger" onclick={() => (confirmDelete = tg.id)} aria-label={t("cloud.delete", { name: tg.name })}>
+              <Trash size={12} strokeWidth={1.75} />
             </button>
           {/if}
         </li>
       {:else}
-        <li class="px-3 py-2 text-xs text-ink-3">{t("cloud.none")}</li>
+        <li class="px-4 py-3 text-xs text-ink-3">{t("cloud.none")}</li>
       {/each}
     </ul>
   </section>
 
   {#if form && spec}
-    <section class="flex flex-col gap-3 border border-line p-3" aria-label={t("cloud.targetForm")}>
+    <section class="flex flex-col gap-3 rounded-xl border border-line-strong bg-raised/40 p-4" aria-label={t("cloud.targetForm")}>
       <div class="grid grid-cols-2 gap-3">
         <label class="flex flex-col gap-1">
           <span class="label">{t("cloud.provider")}</span>

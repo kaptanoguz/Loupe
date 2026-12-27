@@ -413,7 +413,7 @@
   </filter>
 </svg>
 
-<div class="fixed inset-0 z-30 flex bg-canvas text-ink" role="dialog" aria-label={t("edit.title")} aria-modal="true">
+<div class="fixed inset-0 z-30 flex bg-stage text-ink" role="dialog" aria-label={t("edit.title")} aria-modal="true">
   <div class="flex min-w-0 flex-1 flex-col">
     <div
       class="relative min-h-0 flex-1 overflow-hidden select-none"
@@ -436,7 +436,7 @@
           <div class="scrim absolute" style:left="{b.left + b.width}px" style:top="{b.top}px" style:width="{b.frame.left + b.frame.width - b.left - b.width}px" style:height="{b.height}px"></div>
         </div>
         <div
-          class="absolute cursor-move border border-ink"
+          class="absolute cursor-move border border-accent"
           style:left="{b.left}px"
           style:top="{b.top}px"
           style:width="{b.width}px"
@@ -447,13 +447,13 @@
           onpointerup={endDrag}
         >
           <!-- Üçler kuralı -->
-          <div class="pointer-events-none absolute inset-y-0 left-1/3 border-l border-ink/40"></div>
-          <div class="pointer-events-none absolute inset-y-0 left-2/3 border-l border-ink/40"></div>
-          <div class="pointer-events-none absolute inset-x-0 top-1/3 border-t border-ink/40"></div>
-          <div class="pointer-events-none absolute inset-x-0 top-2/3 border-t border-ink/40"></div>
+          <div class="pointer-events-none absolute inset-y-0 left-1/3 border-l border-ink/35"></div>
+          <div class="pointer-events-none absolute inset-y-0 left-2/3 border-l border-ink/35"></div>
+          <div class="pointer-events-none absolute inset-x-0 top-1/3 border-t border-ink/35"></div>
+          <div class="pointer-events-none absolute inset-x-0 top-2/3 border-t border-ink/35"></div>
           {#each ratio === "free" ? [...CORNERS, ...EDGES] : CORNERS as hd (hd)}
             <div
-              class="absolute size-2.5 border border-canvas bg-ink"
+              class="absolute size-2.5 rounded-full border border-stage bg-accent shadow-sm"
               class:cursor-nwse-resize={hd === "nw" || hd === "se"}
               class:cursor-nesw-resize={hd === "ne" || hd === "sw"}
               class:cursor-ns-resize={hd === "n" || hd === "s"}
@@ -469,56 +469,56 @@
         </div>
       {/if}
       {#if compare}
-        <span class="data absolute top-3 left-3 bg-surface px-2 py-0.5 text-2xs text-ink-2">{t("edit.before")}</span>
+        <span class="media-badge data absolute top-3 left-3 rounded-full border border-line px-2.5 py-0.5 text-2xs">{t("edit.before")}</span>
       {/if}
     </div>
-    <div class="data flex h-6 shrink-0 items-center justify-between border-t border-line bg-surface px-3 text-xs text-ink-2">
+    <div class="data flex h-7 shrink-0 items-center justify-between border-t border-line bg-surface px-3.5 text-xs text-ink-2">
       <span>
         {outSize}
         {#if edited}· <span class="text-ink">{t("edit.edited")}</span>{/if}
         {#if dirty}· <span class="text-amber">{t("edit.unsaved")}</span>{/if}
       </span>
-      <span class={confirmDiscard ? "text-amber" : ""}>{confirmDiscard ? t("edit.confirmDiscard") : t("edit.keys")}</span>
+      <span class={confirmDiscard ? "text-danger" : ""}>{confirmDiscard ? t("edit.confirmDiscard") : t("edit.keys")}</span>
     </div>
   </div>
 
   <aside class="flex w-72 shrink-0 flex-col border-l border-line bg-surface">
-    <div class="min-h-0 flex-1 space-y-5 overflow-y-auto p-3">
-      <section class="space-y-2">
+    <div class="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+      <section class="space-y-2.5">
         <h2 class="label">{t("edit.geometry")}</h2>
-        <div class="flex gap-1">
+        <div class="flex gap-1.5">
           <button class="btn flex-1 justify-center" title="{t('edit.rotateLeft')} (Shift+R)" aria-label={t("edit.rotateLeft")} onclick={() => rotate(-1)}>
-            <RotateCcw size={14} strokeWidth={1.5} />
+            <RotateCcw size={14} strokeWidth={1.75} />
           </button>
           <button class="btn flex-1 justify-center" title="{t('edit.rotateRight')} (R)" aria-label={t("edit.rotateRight")} onclick={() => rotate(1)}>
-            <RotateCw size={14} strokeWidth={1.5} />
+            <RotateCw size={14} strokeWidth={1.75} />
           </button>
           <button
-            class="btn flex-1 justify-center {cropMode ? 'border-amber text-amber' : ''}"
+            class="btn flex-1 justify-center {cropMode ? 'border-accent bg-accent-soft text-accent' : ''}"
             title="{t('edit.crop')} (C)"
             aria-pressed={cropMode}
             onclick={() => (cropMode = !cropMode)}
           >
-            <Crop size={14} strokeWidth={1.5} />{t("edit.crop")}
+            <Crop size={14} strokeWidth={1.75} />{t("edit.crop")}
           </button>
         </div>
         {#if cropMode}
-          <div class="flex flex-wrap gap-1" role="group" aria-label={t("edit.ratio")}>
+          <div class="flex flex-wrap gap-1.5" role="group" aria-label={t("edit.ratio")}>
             {#each RATIOS as r (r.key)}
               <button
-                class="btn h-6 px-2 text-xs {ratio === r.key ? 'border-amber text-amber' : ''}"
+                class="btn h-7 px-2.5 text-xs {ratio === r.key ? 'border-accent bg-accent-soft text-accent' : 'text-ink-2'}"
                 aria-pressed={ratio === r.key}
                 onclick={() => chooseRatio(r.key)}
               >
                 {r.key === "free" ? t("edit.ratioFree") : r.key === "orig" ? t("edit.ratioOriginal") : r.key}
               </button>
             {/each}
-            <button class="btn h-6 px-2 text-xs" title="X" onclick={flipRatio}>{t("edit.ratioFlip")}</button>
+            <button class="btn h-7 px-2.5 text-xs" title="X" onclick={flipRatio}>{t("edit.ratioFlip")}</button>
           </div>
         {/if}
         <label class="block space-y-1">
           <span class="flex justify-between text-xs text-ink-2">
-            {t("edit.straighten")}<span class="data text-ink">{signed(recipe.straighten, 1)}°</span>
+            {t("edit.straighten")}<span class="data {recipe.straighten !== 0 ? 'text-accent' : 'text-ink'}">{signed(recipe.straighten, 1)}°</span>
           </span>
           <input
             type="range"
@@ -534,16 +534,16 @@
         </label>
       </section>
 
-      <section class="space-y-2">
+      <section class="space-y-2.5 border-t border-line pt-4">
         <div class="flex items-center justify-between">
           <h2 class="label">{t("edit.light")}</h2>
-          <button class="btn h-6 px-2 text-xs" title="A" onclick={auto}>
-            <SunMedium size={12} strokeWidth={1.5} />{t("edit.auto")}
+          <button class="btn h-7 px-2.5 text-xs" title="A" onclick={auto}>
+            <SunMedium size={12} strokeWidth={1.75} class="text-accent" />{t("edit.auto")}
           </button>
         </div>
         {#each sliders as s (s.key)}
           <label class="block space-y-1">
-            <span class="flex justify-between text-xs text-ink-2">{s.label}<span class="data text-ink">{signed(s.value)}</span></span>
+            <span class="flex justify-between text-xs text-ink-2">{s.label}<span class="data {s.value !== 0 ? 'text-accent' : 'text-ink'}">{signed(s.value)}</span></span>
             <input
               type="range"
               class="slider w-full"
@@ -557,28 +557,28 @@
             />
           </label>
         {/each}
-        <button class="btn h-6 w-full justify-center text-xs {compare ? 'border-amber text-amber' : ''}" aria-pressed={compare} title="\" onclick={() => (compare = !compare)}>
+        <button class="btn h-7 w-full justify-center text-xs {compare ? 'border-accent bg-accent-soft text-accent' : ''}" aria-pressed={compare} title="\" onclick={() => (compare = !compare)}>
           {t("edit.compare")}
         </button>
       </section>
 
-      <section class="space-y-2">
+      <section class="space-y-2 border-t border-line pt-4">
         <h2 class="label">{t("edit.output")}</h2>
         <button class="btn w-full" onclick={exportJpeg} disabled={busy}>
-          <FileOutput size={14} strokeWidth={1.5} />{t("edit.export")}
+          <FileOutput size={14} strokeWidth={1.75} />{t("edit.export")}
         </button>
         {#each catalog.editors as ed (ed.id)}
           <button class="btn w-full" onclick={() => catalog.openIn(item.id, ed)}>
-            <ExternalLink size={14} strokeWidth={1.5} />{t("edit.openIn", { name: ed.name })}
+            <ExternalLink size={14} strokeWidth={1.75} />{t("edit.openIn", { name: ed.name })}
           </button>
         {/each}
         <button class="btn w-full" disabled={busy || (!edited && isIdentity(recipe))} onclick={revert}>
-          <Undo2 size={14} strokeWidth={1.5} />{t("edit.revert")}
+          <Undo2 size={14} strokeWidth={1.75} />{t("edit.revert")}
         </button>
         <p class="text-2xs text-ink-3">{t("edit.nonDestructive")}</p>
       </section>
     </div>
-    <div class="flex gap-2 border-t border-line p-3">
+    <div class="flex gap-2 border-t border-line p-3.5">
       <button class="btn flex-1 justify-center" onclick={cancel}>{t("edit.cancel")}</button>
       <button class="btn btn-primary flex-1 justify-center" disabled={busy || saved === null} onclick={saveAndClose}>
         {t("edit.save")}
