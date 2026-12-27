@@ -289,7 +289,7 @@
             <span
               class="data inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-2xs {chip.ok
                 ? 'border-line-strong bg-raised text-ink'
-                : 'border-danger/60 bg-danger-soft text-danger'}"
+                : 'border-danger bg-danger-soft text-danger'}"
               title={chip.error ?? chip.raw}
             >
               <span class="text-ink-3">{KIND_NAME[chip.kind]}</span>{chip.label}{#if chip.error}<span>· {chip.error}</span>{/if}

@@ -71,7 +71,7 @@
   transition:fade={{ duration: 150 }}
 >
   <div
-    class="flex w-[430px] max-w-[calc(100vw-32px)] flex-col gap-3.5 rounded-2xl border border-line bg-surface p-5 shadow-lg"
+    class="flex w-[430px] max-w-[calc(100vw-32px)] flex-col gap-3.5 rounded-2xl border border-line-strong bg-surface p-5 shadow-lg"
     role="alertdialog"
     aria-label={t("trash.label")}
     aria-modal="true"
@@ -86,7 +86,7 @@
     <div class="flex justify-end gap-2">
       <button class="btn" bind:this={cancelButton} disabled={busy} onclick={close}>{t("common.cancel")}</button>
       <button
-        class="btn {mode === 'soft' ? 'btn-primary' : 'border-danger bg-danger text-danger-ink hover:opacity-90'}"
+        class="btn {mode === 'soft' ? 'btn-primary' : 'btn-danger'}"
         disabled={busy}
         onclick={confirm}
       >

@@ -1,4 +1,4 @@
-/* Loupe mobil aktarım sayfası: modern, yumuşak geçişli karanlık arayüz. */
+/* Loupe mobil aktarım sayfası: gerçek siyah zemin + stüdyo turuncusu vurgu. */
 
 :root {
   --canvas: #050505;
@@ -13,6 +13,7 @@
   --accent-hover: #fb923c;
   --accent-ink: #050505;
   --danger: #ef4444;
+  --emerald: #10b981;
   --amber: #eab308;
   --radius-xs: 8px;
   --radius-sm: 12px;
@@ -53,7 +54,7 @@ body {
   height: 50px;
   padding: 0 16px;
   padding-top: env(safe-area-inset-top);
-  background: rgb(12 12 14 / 0.84);
+  background: rgb(12 12 14 / 0.86);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
 }
@@ -119,7 +120,7 @@ main {
 }
 
 .amber {
-  color: var(--amber);
+  color: var(--danger);
 }
 
 .truncate {
@@ -178,10 +179,12 @@ main {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--accent-ink);
+  font-weight: 600;
 }
 
 .btn-primary:active {
   background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .pick {
@@ -284,15 +287,12 @@ main {
 }
 
 .list li[data-state="done"] .state {
-  color: var(--ink);
+  color: var(--emerald);
 }
 
-.list li[data-state="failed"] .state {
-  color: var(--danger);
-}
-
+.list li[data-state="failed"] .state,
 .list li[data-state="conflict"] .state {
-  color: var(--amber);
+  color: var(--danger);
 }
 
 .list li[data-state="active"] .name {

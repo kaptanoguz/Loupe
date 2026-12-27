@@ -46,7 +46,7 @@
   transition:fade={{ duration: 150 }}
 >
   <div
-    class="flex h-[min(660px,calc(100vh-64px))] w-[860px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-lg"
+    class="flex h-[min(660px,calc(100vh-64px))] w-[860px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-lg"
     role="dialog"
     aria-label={t("settings.title")}
     aria-modal="true"
@@ -58,7 +58,7 @@
         {#each TABS as tab (tab.key)}
           <button
             class="h-full border-b-2 px-3 text-sm transition-colors {catalog.settingsTab === tab.key
-              ? 'border-accent font-medium text-ink'
+              ? 'border-accent font-medium text-accent'
               : 'border-transparent text-ink-3 hover:text-ink-2'}"
             role="tab"
             aria-selected={catalog.settingsTab === tab.key}

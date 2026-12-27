@@ -131,7 +131,7 @@
   transition:fade={{ duration: 150 }}
 >
   <div
-    class="flex w-[560px] max-w-[calc(100vw-32px)] flex-col gap-4 rounded-2xl border border-line bg-surface p-5 shadow-lg"
+    class="flex w-[560px] max-w-[calc(100vw-32px)] flex-col gap-4 rounded-2xl border border-line-strong bg-surface p-5 shadow-lg"
     role="dialog"
     aria-label={t("import.label")}
     aria-modal="true"
@@ -184,7 +184,7 @@
     <section class="flex flex-col gap-1">
       <label class="label" for="import-target">{t("import.target")}</label>
       {#if targets.length === 0}
-        <p class="text-sm text-amber">{t("import.noTarget")}</p>
+        <p class="text-sm text-danger">{t("import.noTarget")}</p>
       {:else}
         <select
           id="import-target"

@@ -26,7 +26,7 @@
 
 {#if ids.length > 0}
   <div
-    class="glass fixed bottom-10 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line px-3 py-1.5 shadow-lg"
+    class="glass fixed bottom-10 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line-strong px-3 py-1.5 shadow-lg"
     role="toolbar"
     aria-label={t("sel.label")}
     transition:fly={{ y: 16, duration: 180 }}
@@ -47,7 +47,7 @@
         <RotateCcw size={13} strokeWidth={1.75} />{t("sel.restore")}
       </button>
       <button
-        class="btn h-7 rounded-full border-danger/40 px-3 text-xs text-danger hover:bg-danger-soft"
+        class="btn h-7 rounded-full border-danger/40 px-3 text-xs text-danger hover:border-danger hover:bg-danger-soft"
         onclick={() => (catalog.overlay = "trash")}
       >
         <Trash2 size={13} strokeWidth={1.75} />{t("sel.purge")}

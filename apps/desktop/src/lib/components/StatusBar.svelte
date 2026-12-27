@@ -56,7 +56,7 @@
     {t("status.diskFree", { size: bytes(st?.freeBytes) })}{st && st.librariesOffline > 0 ? t("status.offline", { n: st.librariesOffline }) : ""}
   </span>
   {#if st && st.importsActive > 0}<span class="text-accent">{t("status.imports", { n: st.importsActive })}</span>{/if}
-  {#if lan}<span class={st && st.lan.activeUploads > 0 ? "text-ink" : ""}>{lan}</span>{/if}
+  {#if lan}<span class={st && st.lan.activeUploads > 0 ? "text-accent" : ""}>{lan}</span>{/if}
   {#if uploading.length > 0}
     <span>{t("status.cloud")} ↑{count(uploading.reduce((n, c) => n + c.pending, 0))}</span>
   {/if}

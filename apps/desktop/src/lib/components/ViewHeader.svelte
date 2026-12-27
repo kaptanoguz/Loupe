@@ -187,7 +187,7 @@
     {:else if confirmDelete}
       <span class="text-xs text-ink-2">{t("vh.confirmDelete")}</span>
       <button class="btn" onclick={() => (confirmDelete = false)}>{t("common.cancel")}</button>
-      <button class="btn border-danger/50 text-danger hover:bg-danger-soft" onclick={() => deleteManual(id)}>{t("common.delete")}</button>
+      <button class="btn btn-danger" onclick={() => deleteManual(id)}>{t("common.delete")}</button>
     {:else}
       <button class="btn" onclick={startSave}><Pencil size={14} strokeWidth={1.75} />{t("vh.rename")}</button>
       <button class="btn" onclick={() => (confirmDelete = true)}><Trash size={14} strokeWidth={1.75} />{t("vh.deleteAlbum")}</button>
@@ -198,13 +198,13 @@
     {@const map = catalog.mapOptions.map}
     <div class="flex" role="radiogroup" aria-label={t("vh.placesAs")}>
       <button
-        class="btn rounded-r-none {map ? 'text-ink' : 'text-ink-3'}"
+        class="btn rounded-r-none {map ? 'z-10 border-accent bg-accent-soft text-accent' : 'text-ink-3'}"
         role="radio"
         aria-checked={map}
         onclick={() => catalog.setMap({ map: true })}><MapIcon size={14} strokeWidth={1.75} />{t("vh.map")}</button
       >
       <button
-        class="btn -ml-px rounded-l-none {map ? 'text-ink-3' : 'text-ink'}"
+        class="btn -ml-px rounded-l-none {map ? 'text-ink-3' : 'z-10 border-accent bg-accent-soft text-accent'}"
         role="radio"
         aria-checked={!map}
         onclick={() => catalog.setMap({ map: false })}><LayoutGrid size={14} strokeWidth={1.75} />{t("vh.grid")}</button
@@ -213,7 +213,7 @@
   {/if}
   {#if !(view.kind === "places" && catalog.mapOptions.map)}<ArrangeMenu {catalog} />{/if}
   <button
-    class="btn btn-ghost size-8 justify-center rounded-full p-0 {catalog.inspectorOpen ? 'bg-raised text-accent' : 'text-ink-2'}"
+    class="btn btn-ghost size-8 justify-center rounded-full p-0 {catalog.inspectorOpen ? 'bg-accent-soft text-accent' : 'text-ink-2'}"
     onclick={() => catalog.dispatch({ type: "inspector" })}
     title={t("loupe.info")}
     aria-label={t("loupe.info")}

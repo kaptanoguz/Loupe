@@ -173,12 +173,12 @@
   }
 </script>
 
-<div class="flex flex-col gap-4 p-4">
+<div class="flex flex-col gap-5 p-5">
   {#if ai}
-    <section class="flex items-start gap-4">
+    <section class="flex items-start gap-4 rounded-xl border border-line bg-raised/40 p-4">
       <div class="flex flex-1 flex-col gap-1">
         <span class="label">{t("ai.model")}</span>
-        <span class="text-sm {ai.mode === 'off' ? 'text-amber' : 'text-ink'}">
+        <span class="text-sm font-medium {ai.mode === 'off' ? 'text-amber' : 'text-ink'}">
           {ai.mode === "onnx" ? t("ai.onnx") : ai.mode === "mock" ? t("ai.mock") : t("ai.off")}
         </span>
         {#if ai.reason}<span class="text-xs text-ink-3">{ai.reason}</span>{/if}
@@ -187,22 +187,22 @@
         </span>
       </div>
       <button class="btn" onclick={togglePause} aria-pressed={ai.paused}>
-        {#if ai.paused}<Play size={14} strokeWidth={1.5} />{t("slide.resume")}{:else}<Pause size={14} strokeWidth={1.5} />{t("slide.pause")}{/if}
+        {#if ai.paused}<Play size={14} strokeWidth={1.75} />{t("slide.resume")}{:else}<Pause size={14} strokeWidth={1.75} />{t("slide.pause")}{/if}
       </button>
     </section>
 
-    <section class="data grid grid-cols-3 border border-line text-xs" aria-label={t("ai.progress")}>
-      <div class="px-3 py-2">
+    <section class="data grid grid-cols-3 overflow-hidden rounded-xl border border-line bg-raised/40 text-xs" aria-label={t("ai.progress")}>
+      <div class="px-3.5 py-2.5">
         <div class="label">{t("ai.faceScan")}</div>
         <div class="text-ink">{count(ai.facesDone)}/{count(ai.images)} · {pct(ai.facesDone, ai.images)}</div>
         <div class="text-2xs text-ink-3">{t("ai.queued", { n: count(ai.pending.faces) })}</div>
       </div>
-      <div class="border-l border-line px-3 py-2">
+      <div class="border-l border-line px-3.5 py-2.5">
         <div class="label">{t("ai.clipVector")}</div>
         <div class="text-ink">{count(ai.clipDone)}/{count(ai.images)} · {pct(ai.clipDone, ai.images)}</div>
         <div class="text-2xs text-ink-3">{t("ai.queued", { n: count(ai.pending.clip) })}</div>
       </div>
-      <div class="border-l border-line px-3 py-2">
+      <div class="border-l border-line px-3.5 py-2.5">
         <div class="label">{t("ai.clustering")}</div>
         <div class="text-ink">{ai.pending.clustering > 0 ? t("ai.waiting") : t("ai.upToDate")}</div>
         <div class="text-2xs text-ink-3">{t("ai.peopleEvents")}</div>
@@ -211,18 +211,18 @@
 
     <section>
       <h2 class="label pb-2">{t("ai.resources")}</h2>
-      <div class="grid grid-cols-3 border border-line" role="radiogroup" aria-label={t("ai.resources")}>
+      <div class="grid grid-cols-3 overflow-hidden rounded-xl border border-line bg-raised/40" role="radiogroup" aria-label={t("ai.resources")}>
         {#each MODES as m, i (m.key)}
           <button
-            class="flex flex-col items-start gap-1 px-3 py-2 text-left {i > 0 ? 'border-l border-line' : ''} {ai.resourceMode ===
+            class="flex flex-col items-start gap-1 px-3.5 py-2.5 text-left transition-colors {i > 0 ? 'border-l border-line' : ''} {ai.resourceMode ===
             m.key
-              ? 'bg-raised text-ink'
-              : 'text-ink-3 hover:text-ink-2'}"
+              ? 'bg-accent-soft text-accent'
+              : 'text-ink-3 hover:bg-raised hover:text-ink-2'}"
             role="radio"
             aria-checked={ai.resourceMode === m.key}
             onclick={() => setMode(m.key)}
           >
-            <span class="text-sm">{m.name}</span>
+            <span class="text-sm font-medium">{m.name}</span>
             <span class="text-xs text-ink-3">{m.hint}</span>
           </button>
         {/each}
@@ -233,23 +233,23 @@
   {/if}
 
   {#if models}
-    <section class="flex flex-col gap-2" aria-label={t("ai.models")}>
+    <section class="flex flex-col gap-2.5" aria-label={t("ai.models")}>
       <div class="flex items-end justify-between gap-3">
         <div class="flex min-w-0 flex-col">
           <h2 class="label">{t("ai.models")}</h2>
           <span class="data truncate text-2xs text-ink-3" title={models.dir}>{models.dir}</span>
         </div>
         {#if models.job.running}
-          <button class="btn" onclick={cancelModels}><X size={14} strokeWidth={1.5} />{t("ai.cancel")}</button>
+          <button class="btn" onclick={cancelModels}><X size={14} strokeWidth={1.75} />{t("ai.cancel")}</button>
         {:else if missing.length > 0}
           <button class="btn btn-primary" onclick={installModels}>
-            <Download size={14} strokeWidth={1.5} />{t("ai.downloadModels")}{missingBytes > 0 ? ` · ${bytes(missingBytes)}` : ""}
+            <Download size={14} strokeWidth={1.75} />{t("ai.downloadModels")}{missingBytes > 0 ? ` · ${bytes(missingBytes)}` : ""}
           </button>
         {/if}
       </div>
 
       {#if models.job.running}
-        <div class="flex flex-col gap-1" aria-live="polite">
+        <div class="flex flex-col gap-1.5" aria-live="polite">
           <div class="h-1 w-full overflow-hidden rounded-full bg-line">
             <div class="h-full rounded-full bg-accent transition-all" style:width={pct(models.job.done, models.job.total)}></div>
           </div>
@@ -260,33 +260,33 @@
         </div>
       {/if}
 
-      <table class="data w-full border border-line text-xs">
-        <tbody>
-          {#each models.files as f (f.file)}
-            <tr class="border-t border-line first:border-t-0">
-              <td class="px-3 py-1.5 text-ink-2">{ROLE_NAMES[f.role] ?? f.role}</td>
-              <td class="px-3 py-1.5 text-ink-3" title={f.sha256 ? `SHA-256 ${f.sha256}` : t("ai.hashFromHf")}>
-                {f.file}
-              </td>
-              <td class="px-3 py-1.5 text-right text-ink-3">{bytes(f.size)}</td>
-              <td
-                class="px-3 py-1.5 text-right {f.state === 'verified'
-                  ? 'text-ink'
-                  : f.state === 'corrupt'
-                    ? 'text-danger'
-                    : f.state === 'incomplete'
-                      ? 'text-amber'
+      <div class="overflow-hidden rounded-xl border border-line bg-raised/40">
+        <table class="data w-full text-xs">
+          <tbody>
+            {#each models.files as f (f.file)}
+              <tr class="border-t border-line first:border-t-0">
+                <td class="px-3.5 py-2 text-ink-2">{ROLE_NAMES[f.role] ?? f.role}</td>
+                <td class="px-3.5 py-2 text-ink-3" title={f.sha256 ? `SHA-256 ${f.sha256}` : t("ai.hashFromHf")}>
+                  {f.file}
+                </td>
+                <td class="px-3.5 py-2 text-right text-ink-3">{bytes(f.size)}</td>
+                <td
+                  class="px-3.5 py-2 text-right {f.state === 'verified'
+                    ? 'text-emerald'
+                    : f.state === 'corrupt' || f.state === 'incomplete'
+                      ? 'text-danger'
                       : 'text-ink-3'}"
-              >
-                {STATE_NAMES[f.state]}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+                >
+                  {STATE_NAMES[f.state]}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
 
       {#each models.job.failed as f (f.source)}
-        <p class="rounded-lg border border-danger/50 bg-danger-soft px-3 py-2 text-xs text-danger">{f.files.join(", ")}: {f.reason}</p>
+        <p class="rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-xs text-danger">{f.files.join(", ")}: {f.reason}</p>
       {/each}
       {#if models.job.error && !models.job.running}
         <p class="text-xs text-danger">{t("ai.downloadStopped", { error: models.job.error })}</p>
@@ -296,7 +296,7 @@
           {@html t("ai.noOnnx")}
         </p>
       {:else if models.restartNeeded}
-        <p class="text-xs text-ink">{t("ai.restart")}</p>
+        <p class="text-xs font-medium text-accent">{t("ai.restart")}</p>
       {/if}
       <p class="text-2xs text-ink-3">
         {t("ai.license")}
@@ -305,7 +305,7 @@
   {/if}
 
   {#if geo}
-    <section class="flex flex-col gap-2" aria-label={t("geo.title")}>
+    <section class="flex flex-col gap-2.5" aria-label={t("geo.title")}>
       <div class="flex items-end justify-between gap-3">
         <div class="flex min-w-0 flex-col">
           <h2 class="label">{t("geo.title")}</h2>
@@ -313,13 +313,13 @@
         </div>
         {#if !geo.job.running}
           <button class="btn {geo.ready ? '' : 'btn-primary'}" onclick={installGeo}>
-            <Download size={14} strokeWidth={1.5} />{geo.ready ? t("geo.update") : t("geo.downloadBtn")}
+            <Download size={14} strokeWidth={1.75} />{geo.ready ? t("geo.update") : t("geo.downloadBtn")}
           </button>
         {/if}
       </div>
 
       {#if geo.job.running}
-        <div class="flex flex-col gap-1" aria-live="polite">
+        <div class="flex flex-col gap-1.5" aria-live="polite">
           <div class="h-1 w-full overflow-hidden rounded-full bg-line">
             <div class="h-full rounded-full bg-accent transition-all" style:width={pct(geo.job.done, geo.job.total)}></div>
           </div>
@@ -330,12 +330,12 @@
         </div>
       {/if}
 
-      <div class="data grid grid-cols-2 border border-line text-xs">
-        <div class="px-3 py-2">
+      <div class="data grid grid-cols-2 overflow-hidden rounded-xl border border-line bg-raised/40 text-xs">
+        <div class="px-3.5 py-2.5">
           <div class="label">{t("geo.places")}</div>
-          <div class={geo.ready ? "text-ink" : "text-amber"}>{geo.ready ? count(geo.places) : t("ai.missing")}</div>
+          <div class={geo.ready ? "text-emerald" : "text-amber"}>{geo.ready ? count(geo.places) : t("ai.missing")}</div>
         </div>
-        <div class="border-l border-line px-3 py-2">
+        <div class="border-l border-line px-3.5 py-2.5">
           <div class="label">{t("geo.located")}</div>
           <div class="text-ink">{count(geo.located)}/{count(geo.withGps)} · {pct(geo.located, geo.withGps)}</div>
         </div>

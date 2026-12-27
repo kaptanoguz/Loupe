@@ -78,35 +78,35 @@
 
   {#if show && controls}
     <div
-      class="glass fixed bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs text-ink-2 shadow-lg"
+      class="glass absolute bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line-strong px-3 py-1.5 text-xs text-ink-2 shadow-lg"
       transition:fade={{ duration: 150 }}
     >
-      <button class="btn btn-ghost h-7 rounded-full px-2" title={t("slide.prevKey")} aria-label={t("slide.prev")} onclick={() => catalog.slideStep(-1)}>
+      <button class="btn btn-ghost size-7 justify-center rounded-full p-0" title={t("slide.prevKey")} aria-label={t("slide.prev")} onclick={() => catalog.slideStep(-1)}>
         <ChevronLeft size={16} strokeWidth={1.75} />
       </button>
       <button
-        class="btn h-7 rounded-full px-2.5"
+        class="btn size-7 justify-center rounded-full p-0"
         title={show.paused ? t("slide.resumeKey") : t("slide.pauseKey")}
         aria-label={show.paused ? t("slide.resume") : t("slide.pause")}
         onclick={() => catalog.slidePause()}
       >
         {#if show.paused}<Play size={15} strokeWidth={1.75} />{:else}<Pause size={15} strokeWidth={1.75} />{/if}
       </button>
-      <button class="btn btn-ghost h-7 rounded-full px-2" title={t("slide.nextKey")} aria-label={t("slide.next")} onclick={() => catalog.slideStep(1)}>
+      <button class="btn btn-ghost size-7 justify-center rounded-full p-0" title={t("slide.nextKey")} aria-label={t("slide.next")} onclick={() => catalog.slideStep(1)}>
         <ChevronRight size={16} strokeWidth={1.75} />
       </button>
-      <span class="data w-20 text-center text-ink">{count(show.pos + 1)} / {count(show.order.length)}</span>
+      <span class="data px-2 text-center text-ink">{count(show.pos + 1)} / {count(show.order.length)}</span>
       <span class="h-4 w-px bg-line"></span>
       <span class="label px-1">{t("slide.duration")}</span>
       {#each SLIDE_SECONDS as sec (sec)}
         <button
-          class="btn h-7 rounded-full px-2.5 {catalog.slide.seconds === sec ? 'border-accent bg-accent-soft text-accent' : 'btn-ghost text-ink-2'}"
+          class="btn h-7 rounded-full px-2.5 text-xs {catalog.slide.seconds === sec ? 'border-accent bg-accent-soft text-accent' : 'btn-ghost text-ink-2'}"
           aria-pressed={catalog.slide.seconds === sec}
           onclick={() => catalog.setSlide({ seconds: sec })}>{t("slide.seconds", { n: sec })}</button
         >
       {/each}
       <button
-        class="btn h-7 rounded-full px-2.5 {catalog.slide.shuffle ? 'border-accent bg-accent-soft text-accent' : 'btn-ghost text-ink-2'}"
+        class="btn h-7 rounded-full px-2.5 text-xs {catalog.slide.shuffle ? 'border-accent bg-accent-soft text-accent' : 'btn-ghost text-ink-2'}"
         aria-pressed={catalog.slide.shuffle}
         title={t("slide.shuffleTitle")}
         onclick={() => catalog.setSlide({ shuffle: !catalog.slide.shuffle })}
@@ -115,7 +115,7 @@
       </button>
       {#if item}
         <button
-          class="btn btn-ghost h-7 rounded-full px-2 {item.favorite ? 'text-heart' : ''}"
+          class="btn btn-ghost size-7 justify-center rounded-full p-0 {item.favorite ? 'text-heart' : 'text-ink-2'}"
           title={t("insp.favoriteKey")}
           aria-label={item.favorite ? t("menu.unfavorite") : t("menu.favorite")}
           aria-pressed={item.favorite}
@@ -124,8 +124,9 @@
           <Heart size={15} strokeWidth={1.75} class={item.favorite ? "fill-heart text-heart" : ""} />
         </button>
       {/if}
-      <button class="btn btn-ghost h-7 rounded-full px-2" title={t("slide.closeKey")} aria-label={t("slide.close")} onclick={() => catalog.stopSlideshow()}>
-        <X size={16} strokeWidth={1.75} />
+      <span class="h-4 w-px bg-line"></span>
+      <button class="btn btn-ghost size-7 justify-center rounded-full p-0" title={t("slide.closeKey")} aria-label={t("slide.close")} onclick={() => catalog.stopSlideshow()}>
+        <X size={15} strokeWidth={1.75} />
       </button>
     </div>
   {/if}
