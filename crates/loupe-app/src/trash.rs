@@ -142,19 +142,40 @@ fn refresh_affected_containers(
 }
 
 fn collect_affected_containers(tx: &rusqlite::Transaction<'_>, ids: &[i64]) -> rusqlite::Result<(Vec<i64>, Vec<i64>)> {
-    let mut events = std::collections::BTreeSet::new();
-    let mut albums = std::collections::BTreeSet::new();
-    let mut ev_q = tx.prepare_cached(
-        "SELECT event_id FROM event_media WHERE media_id = ?1
-         UNION
-         SELECT id FROM events WHERE cover_media_id = ?1",
-    )?;
-    let mut al_q = tx.prepare_cached(
-        "SELECT album_id FROM album_media WHERE media_id = ?1
-         UNION
-         SELECT id FROM albums WHERE cover_media_id = ?1",
-    )?;
+    use std::collections::{BTreeSet, HashMap, HashSet};
+
+    let id_set: HashSet<i64> = ids.iter().copied().collect();
+    let mut events = BTreeSet::new();
+    let mut albums = BTreeSet::new();
+
+    // Kapak eşleşmelerini her fotoğraf için tam tablo taramak yerine tek geçişte topla.
+    {
+        let mut stmt = tx.prepare_cached("SELECT id, cover_media_id FROM events WHERE cover_media_id IS NOT NULL")?;
+        for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
+            let (eid, cover) = row?;
+            if id_set.contains(&cover) {
+                events.insert(eid);
+            }
+        }
+    }
+    {
+        let mut stmt = tx.prepare_cached("SELECT id, cover_media_id FROM albums WHERE cover_media_id IS NOT NULL")?;
+        for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
+            let (aid, cover) = row?;
+            if id_set.contains(&cover) {
+                albums.insert(aid);
+            }
+        }
+    }
+
+    // Üyelik eşleşmeleri (`event_media.media_id` / `album_media.media_id` indeksli).
+    let mut ev_q = tx.prepare_cached("SELECT event_id FROM event_media WHERE media_id = ?1")?;
+    let mut al_q = tx.prepare_cached("SELECT album_id FROM album_media WHERE media_id = ?1")?;
+    let mut seen: HashMap<i64, ()> = HashMap::with_capacity(ids.len());
     for &id in ids {
+        if seen.insert(id, ()).is_some() {
+            continue;
+        }
         for r in ev_q.query_map([id], |r| r.get::<_, i64>(0))? {
             events.insert(r?);
         }
@@ -165,31 +186,40 @@ fn collect_affected_containers(tx: &rusqlite::Transaction<'_>, ids: &[i64]) -> r
     Ok((events.into_iter().collect(), albums.into_iter().collect()))
 }
 
+/// Toplu yumuşak silme/geri yükleme parçası: SQLite yazma kilidini kısa tutar.
+const SOFT_BATCH: usize = 500;
+
 /// Seçili fotoğrafları uygulama içi Çöp Kutusu'na alır (`soft_deleted_at`).
 pub fn soft_trash(pool: &Pool, ids: &[i64]) -> AppResult<u64> {
     if ids.is_empty() {
         return Ok(0);
     }
     let now = now_ms();
-    let count = pool.write(|c| {
-        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (event_ids, album_ids) = collect_affected_containers(&tx, ids)?;
-        let mut n = 0u64;
-        for &id in ids {
-            let changed = tx.execute(
-                "UPDATE media_files SET soft_deleted_at = ?2, updated_at = ?2
-                  WHERE id = ?1 AND soft_deleted_at IS NULL",
-                params![id, now],
-            )?;
-            n += changed as u64;
-        }
-        if n > 0 {
-            refresh_affected_containers(&tx, &event_ids, &album_ids, now)?;
-        }
-        tx.commit()?;
-        Ok(n)
-    })?;
-    Ok(count)
+    let mut total = 0u64;
+    for chunk in ids.chunks(SOFT_BATCH) {
+        let count = pool.write(|c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let (event_ids, album_ids) = collect_affected_containers(&tx, chunk)?;
+            let mut n = 0u64;
+            {
+                let mut upd = tx.prepare_cached(
+                    "UPDATE media_files SET soft_deleted_at = ?2, updated_at = ?2
+                      WHERE id = ?1 AND soft_deleted_at IS NULL",
+                )?;
+                for &id in chunk {
+                    let changed = upd.execute(params![id, now])?;
+                    n += changed as u64;
+                }
+            }
+            if n > 0 && (!event_ids.is_empty() || !album_ids.is_empty()) {
+                refresh_affected_containers(&tx, &event_ids, &album_ids, now)?;
+            }
+            tx.commit()?;
+            Ok(n)
+        })?;
+        total += count;
+    }
+    Ok(total)
 }
 
 /// Uygulama içi Çöp Kutusu'ndaki fotoğrafları zaman çizelgesine geri yükler.
@@ -198,25 +228,31 @@ pub fn restore(pool: &Pool, ids: &[i64]) -> AppResult<u64> {
         return Ok(0);
     }
     let now = now_ms();
-    let count = pool.write(|c| {
-        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (event_ids, album_ids) = collect_affected_containers(&tx, ids)?;
-        let mut n = 0u64;
-        for &id in ids {
-            let changed = tx.execute(
-                "UPDATE media_files SET soft_deleted_at = NULL, updated_at = ?2
-                  WHERE id = ?1 AND soft_deleted_at IS NOT NULL",
-                params![id, now],
-            )?;
-            n += changed as u64;
-        }
-        if n > 0 {
-            refresh_affected_containers(&tx, &event_ids, &album_ids, now)?;
-        }
-        tx.commit()?;
-        Ok(n)
-    })?;
-    Ok(count)
+    let mut total = 0u64;
+    for chunk in ids.chunks(SOFT_BATCH) {
+        let count = pool.write(|c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let (event_ids, album_ids) = collect_affected_containers(&tx, chunk)?;
+            let mut n = 0u64;
+            {
+                let mut upd = tx.prepare_cached(
+                    "UPDATE media_files SET soft_deleted_at = NULL, updated_at = ?2
+                      WHERE id = ?1 AND soft_deleted_at IS NOT NULL",
+                )?;
+                for &id in chunk {
+                    let changed = upd.execute(params![id, now])?;
+                    n += changed as u64;
+                }
+            }
+            if n > 0 && (!event_ids.is_empty() || !album_ids.is_empty()) {
+                refresh_affected_containers(&tx, &event_ids, &album_ids, now)?;
+            }
+            tx.commit()?;
+            Ok(n)
+        })?;
+        total += count;
+    }
+    Ok(total)
 }
 
 /// Uygulama içi Çöp Kutusu'ndaki tüm öğeleri kalıcı olarak siler.

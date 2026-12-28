@@ -5,6 +5,7 @@
 import { DEFAULT_ZOOM, ROW_HEIGHTS, type ZoomLevel } from "../design/layout";
 import type { Backend } from "../api/backend";
 import type {
+  AiStatusDto,
   Arrange,
   EditStateDto,
   ExternalEditorDto,
@@ -196,6 +197,9 @@ export class Catalog {
   items: (TileItem | undefined)[] = [];
   aspects = new Float32Array(0);
   private loadToken = 0;
+  private statusInFlight = false;
+  private statusEpoch = 0;
+  private sidebarInFlight = false;
   private detailTimer: ReturnType<typeof setTimeout> | undefined;
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -333,19 +337,51 @@ export class Catalog {
     }
   }
 
+  private sidebarQueued = false;
+
   async refreshSidebar(): Promise<void> {
+    if (this.sidebarInFlight) {
+      this.sidebarQueued = true;
+      return;
+    }
+    this.sidebarInFlight = true;
     try {
-      this.sidebar = await this.backend.sidebar();
+      do {
+        this.sidebarQueued = false;
+        this.sidebar = await this.backend.sidebar();
+      } while (this.sidebarQueued);
     } catch (e) {
       this.error = e instanceof Error ? e.message : String(e);
+    } finally {
+      this.sidebarInFlight = false;
     }
   }
 
   async refreshStatus(): Promise<void> {
+    if (this.statusInFlight) return;
+    this.statusInFlight = true;
+    const epoch = this.statusEpoch;
     try {
-      this.status = await this.backend.status();
+      const next = await this.backend.status();
+      if (epoch === this.statusEpoch) {
+        this.status = next;
+      }
     } catch {
       // Durum çubuğu bir sonraki yoklamada yenilenir.
+    } finally {
+      this.statusInFlight = false;
+    }
+  }
+
+  /** Kullanıcı AI duraklatma veya kaynak modunu değiştirdiğinde eski yoklamaların geri ezmesini engeller. */
+  applyAiStatus(ai: AiStatusDto): void {
+    this.statusEpoch++;
+    if (this.status) {
+      this.status = {
+        ...this.status,
+        ai,
+        workers: ai.paused ? "paused" : this.status.workers === "paused" ? "running" : this.status.workers,
+      };
     }
   }
 

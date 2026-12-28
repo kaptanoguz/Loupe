@@ -54,31 +54,44 @@
     { key: "full", name: t("ai.full"), hint: t("ai.fullHint") },
   ];
 
-  /** Komut yanıtı bir sonraki durum yoklamasını beklemeden gösterilir. */
+  let savingMode = $state(false);
+  let pendingMode = $state<ResourceMode | null>(null);
+  let savingPause = $state(false);
   let local = $state.raw<AiStatusDto | null>(null);
-  const ai = $derived(local ?? catalog.status?.ai ?? null);
-
-  $effect(() => {
-    // Yoklama yeni durum getirince yerel kopya bırakılır.
-    void catalog.status;
-    local = null;
+  const ai = $derived.by(() => {
+    const base = catalog.status?.ai ?? local;
+    if (!base) return null;
+    return pendingMode ? { ...base, resourceMode: pendingMode } : base;
   });
 
   async function togglePause(): Promise<void> {
-    if (!ai) return;
+    if (!ai || savingPause) return;
+    savingPause = true;
     try {
-      local = await catalog.backend.setPaused(!ai.paused);
-      catalog.flash(local.paused ? t("app.aiPaused") : t("app.aiRunning"));
+      const next = await catalog.backend.setPaused(!ai.paused);
+      local = next;
+      catalog.applyAiStatus(next);
+      catalog.flash(next.paused ? t("app.aiPaused") : t("app.aiRunning"));
     } catch (e) {
       catalog.fail(e);
+    } finally {
+      savingPause = false;
     }
   }
 
   async function setMode(mode: ResourceMode): Promise<void> {
+    if (savingMode || ai?.resourceMode === mode) return;
+    savingMode = true;
+    pendingMode = mode;
     try {
-      local = await catalog.backend.setResourceMode(mode);
+      const next = await catalog.backend.setResourceMode(mode);
+      local = next;
+      catalog.applyAiStatus(next);
     } catch (e) {
       catalog.fail(e);
+    } finally {
+      pendingMode = null;
+      savingMode = false;
     }
   }
 
@@ -186,7 +199,7 @@
           {ai.semantic ? t("ai.semanticOn") : t("ai.semanticOff")}
         </span>
       </div>
-      <button class="btn" onclick={togglePause} aria-pressed={ai.paused}>
+      <button class="btn" disabled={savingPause} onclick={togglePause} aria-pressed={ai.paused}>
         {#if ai.paused}<Play size={14} strokeWidth={1.75} />{t("slide.resume")}{:else}<Pause size={14} strokeWidth={1.75} />{t("slide.pause")}{/if}
       </button>
     </section>
@@ -220,6 +233,7 @@
               : 'text-ink-3 hover:bg-raised hover:text-ink-2'}"
             role="radio"
             aria-checked={ai.resourceMode === m.key}
+            disabled={savingMode}
             onclick={() => setMode(m.key)}
           >
             <span class="text-sm font-medium">{m.name}</span>

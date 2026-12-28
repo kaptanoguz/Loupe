@@ -3,6 +3,7 @@
   import Check from "@lucide/svelte/icons/check";
   import FileText from "@lucide/svelte/icons/file-text";
   import ImageOff from "@lucide/svelte/icons/image-off";
+  import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import Smartphone from "@lucide/svelte/icons/smartphone";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { onMount } from "svelte";
@@ -16,11 +17,15 @@
     catalog: Catalog;
   }
 
+  const PAGE_ITEMS = 60;
+
   let { catalog }: Props = $props();
 
   let groups = $state.raw<CleanupGroupDto[]>([]);
   let activeCategory = $state<string | null>(null);
   let selected = $state<Set<number>>(new Set());
+  let limits = $state<Record<string, number>>({});
+  let loading = $state(true);
   let busy = $state(false);
 
   onMount(() => {
@@ -28,12 +33,16 @@
   });
 
   async function load(): Promise<void> {
+    loading = true;
     try {
       groups = await catalog.backend.listCleanup();
       const valid = new Set(groups.flatMap((g) => g.items.map((i) => i.id)));
       selected = new Set([...selected].filter((id) => valid.has(id)));
+      limits = {};
     } catch (e) {
       catalog.fail(e);
+    } finally {
+      loading = false;
     }
   }
 
@@ -42,6 +51,14 @@
   const visibleGroups = $derived(
     activeCategory ? groups.filter((g) => g.key === activeCategory) : groups,
   );
+
+  function limitFor(key: string): number {
+    return limits[key] ?? PAGE_ITEMS;
+  }
+
+  function showMore(key: string): void {
+    limits = { ...limits, [key]: limitFor(key) + PAGE_ITEMS };
+  }
 
   function catTitle(key: string, fallback: string): string {
     const k = `cleanup.cat.${key}` as Key;
@@ -76,18 +93,34 @@
     selected = next;
   }
 
+  function pruneLocally(trashedIds: ReadonlySet<number>): void {
+    const nextGroups: CleanupGroupDto[] = [];
+    for (const g of groups) {
+      const kept = g.items.filter((i) => !trashedIds.has(i.id));
+      if (kept.length > 0) {
+        const total = kept.reduce((acc, i) => acc + i.sizeBytes, 0);
+        nextGroups.push({ ...g, count: kept.length, totalBytes: total, items: kept });
+      }
+    }
+    groups = nextGroups;
+    if (activeCategory && !nextGroups.some((g) => g.key === activeCategory)) {
+      activeCategory = null;
+    }
+    const nextSelected = new Set(selected);
+    for (const id of trashedIds) nextSelected.delete(id);
+    selected = nextSelected;
+  }
+
   async function moveToTrash(ids: number[]): Promise<void> {
-    if (busy || ids.length === 0) return;
+    if (loading || busy || ids.length === 0) return;
     busy = true;
     try {
-      const n = await catalog.backend.trashMedia(ids);
-      const next = new Set(selected);
-      for (const id of ids) next.delete(id);
-      selected = next;
-      await load();
-      await catalog.refreshSidebar();
-      await catalog.refreshStatus();
+      const uniqueIds = [...new Set(ids)];
+      const n = await catalog.backend.trashMedia(uniqueIds);
+      pruneLocally(new Set(uniqueIds));
       catalog.flash(t("cleanup.movedToTrash", { n }));
+      void catalog.refreshSidebar();
+      void catalog.refreshStatus();
     } catch (e) {
       catalog.fail(e);
     } finally {
@@ -100,27 +133,38 @@
   <header class="flex h-toolbar shrink-0 items-center gap-3 border-b border-line px-5">
     <h1 class="text-base font-semibold text-ink">{t("view.cleanup")}</h1>
     <span class="data text-xs text-ink-3">
-      {t("cleanup.summary", { n: count(totalItems), size: bytes(totalBytes) })}
+      {loading ? t("cleanup.preparing") : t("cleanup.summary", { n: count(totalItems), size: bytes(totalBytes) })}
     </span>
     <span class="flex-1"></span>
-    {#if selected.size > 0}
+    {#if loading}
+      <span class="flex items-center gap-1.5 text-xs text-ink-3">
+        <LoaderCircle size={13} strokeWidth={1.75} class="animate-spin text-accent" />
+        <span>{t("cleanup.preparing")}</span>
+      </span>
+    {:else if selected.size > 0}
       <button class="btn btn-ghost h-7 px-2.5 text-xs" disabled={busy} onclick={() => (selected = new Set())}>
         {t("cleanup.clearSelection")}
       </button>
       <button
         class="btn btn-danger h-7 gap-1.5 px-3 text-xs"
         disabled={busy}
+        aria-busy={busy}
         onclick={() => void moveToTrash([...selected])}
       >
-        <Trash2 size={13} strokeWidth={1.75} />
-        <span>{t("cleanup.trashSelected", { n: count(selected.size) })}</span>
+        {#if busy}
+          <LoaderCircle size={13} strokeWidth={1.75} class="animate-spin" />
+          <span>{t("cleanup.trashing")}</span>
+        {:else}
+          <Trash2 size={13} strokeWidth={1.75} />
+          <span>{t("cleanup.trashSelected", { n: count(selected.size) })}</span>
+        {/if}
       </button>
     {:else}
       <span class="hidden text-xs text-ink-3 lg:inline">{t("cleanup.hint")}</span>
     {/if}
   </header>
 
-  {#if groups.length > 0}
+  {#if !loading && groups.length > 0}
     <div class="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-line bg-surface px-5 py-2">
       <button
         class="shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors {activeCategory === null
@@ -143,7 +187,13 @@
     </div>
   {/if}
 
-  {#if groups.length === 0}
+  {#if loading}
+    <div class="flex flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center" aria-live="polite">
+      <LoaderCircle size={26} strokeWidth={1.75} class="animate-spin text-accent" />
+      <p class="text-sm font-medium text-ink">{t("cleanup.preparing")}</p>
+      <p class="max-w-md text-xs text-ink-3">{t("cleanup.loadingHint")}</p>
+    </div>
+  {:else if groups.length === 0}
     <div class="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
       <BrushCleaning size={28} strokeWidth={1.5} class="text-ink-3" />
       <p class="text-sm font-medium text-ink">{t("cleanup.empty")}</p>
@@ -152,6 +202,9 @@
   {:else}
     <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-5">
       {#each visibleGroups as g (g.key)}
+        {@const cap = limitFor(g.key)}
+        {@const shownItems = g.items.slice(0, cap)}
+        {@const remaining = Math.max(0, g.items.length - cap)}
         <article class="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4 shadow-sm">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2.5">
@@ -179,16 +232,22 @@
               <button
                 class="btn btn-danger h-7 gap-1.5 px-2.5 text-xs"
                 disabled={busy}
+                aria-busy={busy}
                 onclick={() => void moveToTrash(g.items.map((i) => i.id))}
               >
-                <Trash2 size={12} strokeWidth={2} />
-                <span>{t("cleanup.trashCategory", { n: count(g.count) })}</span>
+                {#if busy}
+                  <LoaderCircle size={12} strokeWidth={2} class="animate-spin" />
+                  <span>{t("cleanup.trashing")}</span>
+                {:else}
+                  <Trash2 size={12} strokeWidth={2} />
+                  <span>{t("cleanup.trashCategory", { n: count(g.count) })}</span>
+                {/if}
               </button>
             </div>
           </div>
 
           <div class="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-3">
-            {#each g.items as it (it.id)}
+            {#each shownItems as it (it.id)}
               {@const checked = selected.has(it.id)}
               <button
                 class="group flex flex-col overflow-hidden rounded-lg border text-left transition-colors {checked
@@ -202,6 +261,7 @@
                     src={catalog.backend.thumbUrl("md", it.hash)}
                     alt=""
                     loading="lazy"
+                    decoding="async"
                     draggable="false"
                     class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
@@ -227,6 +287,14 @@
               </button>
             {/each}
           </div>
+
+          {#if remaining > 0}
+            <div class="flex justify-center pt-1">
+              <button class="btn h-8 px-3 text-xs" onclick={() => showMore(g.key)}>
+                {t("cleanup.showMore", { n: count(remaining) })}
+              </button>
+            </div>
+          {/if}
         </article>
       {/each}
     </div>

@@ -102,10 +102,13 @@ pub struct AiRuntime {
     pub engine: Option<AiEngine>,
     /// Kurulum hatası (ör. ONNX Runtime bulunamadı): mod `off` gibi davranır.
     pub error: Option<String>,
-    themes: std::sync::Mutex<Option<loupe_ai::ThemeClassifier>>,
+    themes: Arc<std::sync::Mutex<Option<loupe_ai::ThemeClassifier>>>,
+    themes_build: std::sync::Mutex<()>,
     #[cfg(feature = "ort")]
     _reaper: Option<loupe_ai::IdleReaper>,
 }
+
+const SETTING_THEME_PROTOTYPES: &str = "ai.theme_prototypes.v1";
 
 impl AiRuntime {
     #[must_use]
@@ -125,7 +128,8 @@ impl AiRuntime {
             mode,
             engine,
             error,
-            themes: std::sync::Mutex::new(None),
+            themes: Arc::new(std::sync::Mutex::new(None)),
+            themes_build: std::sync::Mutex::new(()),
             #[cfg(feature = "ort")]
             _reaper: None,
         }
@@ -150,9 +154,14 @@ impl AiRuntime {
             Ok((e, reaper))
         });
         match built {
-            Ok((e, reaper)) => {
-                Self { mode, engine: Some(e), error: None, themes: std::sync::Mutex::new(None), _reaper: Some(reaper) }
-            }
+            Ok((e, reaper)) => Self {
+                mode,
+                engine: Some(e),
+                error: None,
+                themes: Arc::new(std::sync::Mutex::new(None)),
+                themes_build: std::sync::Mutex::new(()),
+                _reaper: Some(reaper),
+            },
             Err(e) => Self::bare(mode, None, Some(e.to_string())),
         }
     }
@@ -168,19 +177,47 @@ impl AiRuntime {
         self.engine.is_some()
     }
 
-    /// CLIP metin kodlayıcısı varsa önbellekli tema sınıflandırıcısını döndürür.
+    /// Halihazırda bellekte hazır olan sınıflandırıcıyı beklemeden döndürür (yoksa `None`).
     #[must_use]
-    pub fn theme_classifier(&self) -> Option<loupe_ai::ThemeClassifier> {
+    pub fn try_cached_theme_classifier(&self, pool: &Pool) -> Option<loupe_ai::ThemeClassifier> {
         let engine = self.engine.as_ref()?;
         if let Ok(guard) = self.themes.lock()
             && let Some(clf) = guard.as_ref()
         {
             return Some(clf.clone());
         }
+        let info = engine.clip_text.info();
+        let sig = format!("{}:{}:{}", info.name, info.version, info.dim.unwrap_or(0));
+        if let Ok(Some(val)) = get_setting(pool, SETTING_THEME_PROTOTYPES)
+            && let Some(clf) = loupe_ai::ThemeClassifier::from_cache_value(&val, &sig)
+        {
+            if let Ok(mut guard) = self.themes.lock() {
+                *guard = Some(clf.clone());
+            }
+            return Some(clf);
+        }
+        None
+    }
+
+    /// CLIP metin kodlayıcısı varsa önbellekli tema sınıflandırıcısını döndürür.
+    /// Tek uçuşlu kilit ve SQLite prototip önbelleği sayesinde aynı model için yalnızca bir kez hesaplanır.
+    #[must_use]
+    pub fn theme_classifier(&self, pool: &Pool) -> Option<loupe_ai::ThemeClassifier> {
+        let engine = self.engine.as_ref()?;
+        if let Some(clf) = self.try_cached_theme_classifier(pool) {
+            return Some(clf);
+        }
+        let _build_guard = self.themes_build.lock().ok()?;
+        if let Some(clf) = self.try_cached_theme_classifier(pool) {
+            return Some(clf);
+        }
         let built = loupe_ai::ThemeClassifier::build(engine.clip_text.as_ref()).ok()?;
         if let Ok(mut guard) = self.themes.lock() {
             *guard = Some(built.clone());
         }
+        let info = engine.clip_text.info();
+        let sig = format!("{}:{}:{}", info.name, info.version, info.dim.unwrap_or(0));
+        let _saved = put_setting(pool, SETTING_THEME_PROTOTYPES, &built.to_cache_value(&sig));
         Some(built)
     }
 
@@ -188,7 +225,9 @@ impl AiRuntime {
     #[must_use]
     pub fn handler(&self, pool: Arc<Pool>, thumbs: ThumbCache) -> Arc<dyn JobHandler> {
         match &self.engine {
-            Some(e) => Arc::new(AiJobHandler::new(pool, thumbs, e.clone())),
+            Some(e) => {
+                Arc::new(AiJobHandler::new(pool, thumbs, e.clone()).with_shared_themes(Arc::clone(&self.themes)))
+            }
             None => Arc::new(EventsOnly { pool, events: EventDetector::default() }),
         }
     }

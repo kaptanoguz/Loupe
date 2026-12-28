@@ -30,7 +30,7 @@ pub struct ConnectionConfig {
 impl Default for ConnectionConfig {
     fn default() -> Self {
         Self {
-            busy_timeout: Duration::from_millis(5000),
+            busy_timeout: Duration::from_millis(15_000),
             mmap_size: 256 * 1024 * 1024,
             cache_size: -65_536,
             journal_size_limit: 64 * 1024 * 1024,
