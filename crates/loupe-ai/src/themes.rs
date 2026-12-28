@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 
 use loupe_db::turkish_lowercase;
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::AiError;
 use crate::embedding::from_blob;
@@ -417,6 +417,13 @@ fn average_prompts(encoder: &dyn ClipTextEncoder, prompts: &[&str]) -> Result<Op
     Ok(normalize(&sum))
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+struct ThemeClassifierCache {
+    model: String,
+    themes: Vec<(String, Vec<f32>)>,
+    cleanup: Vec<(String, Vec<f32>)>,
+}
+
 impl ThemeClassifier {
     /// Tüm tema ve temizlik istemlerini bir kez kodlayıp ortalama birim prototipleri üretir.
     pub fn build(encoder: &dyn ClipTextEncoder) -> Result<Self, AiError> {
@@ -433,6 +440,46 @@ impl ThemeClassifier {
             }
         }
         Ok(Self { prototypes, cleanup_prototypes })
+    }
+
+    /// Prototip vektörlerini SQLite `settings` tablosunda saklanabilecek JSON değerine çevirir.
+    #[must_use]
+    pub fn to_cache_value(&self, model_sig: &str) -> serde_json::Value {
+        let payload = ThemeClassifierCache {
+            model: model_sig.to_owned(),
+            themes: self.prototypes.iter().map(|(d, v)| (d.key.to_owned(), v.clone())).collect(),
+            cleanup: self.cleanup_prototypes.iter().map(|(d, v)| (d.key.to_owned(), v.clone())).collect(),
+        };
+        serde_json::to_value(payload).unwrap_or(serde_json::Value::Null)
+    }
+
+    /// Önceden saklanmış prototip vektörlerinden sınıflandırıcıyı milisaniyede geri yükler.
+    #[must_use]
+    pub fn from_cache_value(val: &serde_json::Value, model_sig: &str) -> Option<Self> {
+        let parsed: ThemeClassifierCache = serde_json::from_value(val.clone()).ok()?;
+        if parsed.model != model_sig
+            || parsed.themes.len() != THEMES.len()
+            || parsed.cleanup.len() != CLEANUP_CATEGORIES.len()
+        {
+            return None;
+        }
+        let mut prototypes = Vec::with_capacity(THEMES.len());
+        for (k, v) in parsed.themes {
+            let def = find_theme(&k)?;
+            if v.is_empty() || v.iter().any(|x| !x.is_finite()) {
+                return None;
+            }
+            prototypes.push((def, v));
+        }
+        let mut cleanup_prototypes = Vec::with_capacity(CLEANUP_CATEGORIES.len());
+        for (k, v) in parsed.cleanup {
+            let def = CLEANUP_CATEGORIES.iter().find(|c| c.key == k)?;
+            if v.is_empty() || v.iter().any(|x| !x.is_finite()) {
+                return None;
+            }
+            cleanup_prototypes.push((def, v));
+        }
+        Some(Self { prototypes, cleanup_prototypes })
     }
 
     /// Normalize görüntü vektörünü tüm temalara karşı puanlar (azalan sırada).
@@ -960,86 +1007,95 @@ pub fn group_cleanup_candidates(
     conn: &Connection,
     classifier: Option<&ThemeClassifier>,
 ) -> Result<Vec<CleanupGroup>, AiError> {
-    let mut stmt = conn.prepare_cached(
+    struct CleanupRow {
+        id: i64,
+        hash: String,
+        file_type: String,
+        fname: String,
+        rel: String,
+        desc: String,
+        w: Option<i64>,
+        h: Option<i64>,
+        size_bytes: i64,
+        taken_at: i64,
+        has_exif: bool,
+        has_face: bool,
+        clip_blob: Option<Vec<u8>>,
+    }
+
+    let sql = if classifier.is_some() {
         "SELECT m.id, lower(hex(m.blake3)), m.file_type, m.original_filename, m.rel_path,
                 m.description, m.width, m.height, m.size_bytes, m.taken_at_utc,
-                m.is_favorite, m.rating,
                 (m.camera_make IS NOT NULL OR m.camera_model IS NOT NULL),
                 EXISTS(SELECT 1 FROM faces f WHERE f.media_id = m.id AND f.is_rejected = 0),
                 vc.embedding
            FROM media_files m
            LEFT JOIN vec_media_clip vc ON vc.media_id = m.id
           WHERE m.soft_deleted_at IS NULL AND m.is_archived = 0
-          ORDER BY m.taken_at_utc DESC, m.id DESC",
-    )?;
+            AND m.is_favorite = 0 AND m.rating < 3
+          ORDER BY m.taken_at_utc DESC, m.id DESC"
+    } else {
+        "SELECT m.id, lower(hex(m.blake3)), m.file_type, m.original_filename, m.rel_path,
+                m.description, m.width, m.height, m.size_bytes, m.taken_at_utc,
+                (m.camera_make IS NOT NULL OR m.camera_model IS NOT NULL),
+                EXISTS(SELECT 1 FROM faces f WHERE f.media_id = m.id AND f.is_rejected = 0),
+                NULL
+           FROM media_files m
+          WHERE m.soft_deleted_at IS NULL AND m.is_archived = 0
+            AND m.is_favorite = 0 AND m.rating < 3
+          ORDER BY m.taken_at_utc DESC, m.id DESC"
+    };
 
+    let mut stmt = conn.prepare_cached(sql)?;
     let mut buckets: HashMap<&'static str, Vec<CleanupItem>> = HashMap::new();
     let rows = stmt.query_map([], |r| {
-        Ok((
-            r.get::<_, i64>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, String>(2)?,
-            r.get::<_, String>(3)?,
-            r.get::<_, String>(4)?,
-            r.get::<_, String>(5)?,
-            r.get::<_, Option<i64>>(6)?,
-            r.get::<_, Option<i64>>(7)?,
-            r.get::<_, i64>(8)?,
-            r.get::<_, i64>(9)?,
-            r.get::<_, bool>(10)?,
-            r.get::<_, i64>(11)?,
-            r.get::<_, bool>(12)?,
-            r.get::<_, bool>(13)?,
-            r.get::<_, Option<Vec<u8>>>(14)?,
-        ))
+        Ok(CleanupRow {
+            id: r.get(0)?,
+            hash: r.get(1)?,
+            file_type: r.get(2)?,
+            fname: r.get(3)?,
+            rel: r.get(4)?,
+            desc: r.get(5)?,
+            w: r.get(6)?,
+            h: r.get(7)?,
+            size_bytes: r.get(8)?,
+            taken_at: r.get(9)?,
+            has_exif: r.get(10)?,
+            has_face: r.get(11)?,
+            clip_blob: r.get(12)?,
+        })
     })?;
 
     for row in rows {
-        let (
-            id,
-            hash,
-            file_type,
-            fname,
-            rel,
-            desc,
-            w,
-            h,
-            size_bytes,
-            taken_at,
-            favorite,
-            rating,
-            has_exif,
-            has_face,
-            clip_blob,
-        ) = row?;
-        let width = w.and_then(|v| u32::try_from(v).ok());
-        let height = h.and_then(|v| u32::try_from(v).ok());
-        let size_u64 = u64::try_from(size_bytes).unwrap_or(0);
-        let clip_vec = clip_blob.as_deref().and_then(|b| from_blob(b).ok());
+        let r = row?;
+        let width = r.w.and_then(|v| u32::try_from(v).ok());
+        let height = r.h.and_then(|v| u32::try_from(v).ok());
+        let size_u64 = u64::try_from(r.size_bytes).unwrap_or(0);
+        let clip_vec = if classifier.is_some() { r.clip_blob.as_deref().and_then(|b| from_blob(b).ok()) } else { None };
 
         if let Some((cat_key, reason)) = detect_cleanup_category(
-            &file_type,
-            &fname,
-            &rel,
-            &desc,
+            &r.file_type,
+            &r.fname,
+            &r.rel,
+            &r.desc,
             width,
             height,
             size_u64,
-            favorite,
-            rating,
-            has_exif,
-            has_face,
+            false,
+            0,
+            r.has_exif,
+            r.has_face,
             clip_vec.as_deref(),
             classifier,
         ) {
             buckets.entry(cat_key).or_default().push(CleanupItem {
-                id,
-                hash,
-                file_name: fname,
+                id: r.id,
+                hash: r.hash,
+                file_name: r.fname,
                 size_bytes: size_u64,
                 width,
                 height,
-                taken_at_utc: taken_at,
+                taken_at_utc: r.taken_at,
                 reason: reason.to_owned(),
             });
         }
@@ -1061,6 +1117,85 @@ pub fn group_cleanup_candidates(
         });
     }
     Ok(groups)
+}
+
+/// Kenar çubuğu rozeti için hafif temizlik adayı sayacı (hash/öğe listesi oluşturmaz).
+pub fn count_cleanup_candidates(conn: &Connection, classifier: Option<&ThemeClassifier>) -> Result<u64, AiError> {
+    struct CountRow {
+        ft: String,
+        fname: String,
+        rel: String,
+        desc: String,
+        w: Option<i64>,
+        h: Option<i64>,
+        sz: i64,
+        has_exif: bool,
+        has_face: bool,
+        clip_blob: Option<Vec<u8>>,
+    }
+    let sql = if classifier.is_some() {
+        "SELECT m.file_type, m.original_filename, m.rel_path, m.description,
+                m.width, m.height, m.size_bytes,
+                (m.camera_make IS NOT NULL OR m.camera_model IS NOT NULL),
+                EXISTS(SELECT 1 FROM faces f WHERE f.media_id = m.id AND f.is_rejected = 0),
+                vc.embedding
+           FROM media_files m
+           LEFT JOIN vec_media_clip vc ON vc.media_id = m.id
+          WHERE m.soft_deleted_at IS NULL AND m.is_archived = 0
+            AND m.is_favorite = 0 AND m.rating < 3"
+    } else {
+        "SELECT m.file_type, m.original_filename, m.rel_path, m.description,
+                m.width, m.height, m.size_bytes,
+                (m.camera_make IS NOT NULL OR m.camera_model IS NOT NULL),
+                EXISTS(SELECT 1 FROM faces f WHERE f.media_id = m.id AND f.is_rejected = 0),
+                NULL
+           FROM media_files m
+          WHERE m.soft_deleted_at IS NULL AND m.is_archived = 0
+            AND m.is_favorite = 0 AND m.rating < 3"
+    };
+    let mut stmt = conn.prepare_cached(sql)?;
+    let rows = stmt.query_map([], |r| {
+        Ok(CountRow {
+            ft: r.get(0)?,
+            fname: r.get(1)?,
+            rel: r.get(2)?,
+            desc: r.get(3)?,
+            w: r.get(4)?,
+            h: r.get(5)?,
+            sz: r.get(6)?,
+            has_exif: r.get(7)?,
+            has_face: r.get(8)?,
+            clip_blob: r.get(9)?,
+        })
+    })?;
+    let mut total = 0u64;
+    for row in rows {
+        let r = row?;
+        let width = r.w.and_then(|v| u32::try_from(v).ok());
+        let height = r.h.and_then(|v| u32::try_from(v).ok());
+        let size_u64 = u64::try_from(r.sz).unwrap_or(0);
+        let clip_vec = if classifier.is_some() { r.clip_blob.as_deref().and_then(|b| from_blob(b).ok()) } else { None };
+        if detect_cleanup_category(
+            &r.ft,
+            &r.fname,
+            &r.rel,
+            &r.desc,
+            width,
+            height,
+            size_u64,
+            false,
+            0,
+            r.has_exif,
+            r.has_face,
+            clip_vec.as_deref(),
+            classifier,
+        )
+        .is_some()
+        {
+            total += 1;
+        }
+    }
+    Ok(total)
 }
 
 #[cfg(test)]

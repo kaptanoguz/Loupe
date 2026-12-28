@@ -115,7 +115,7 @@ pub struct AiJobHandler {
     faces: FaceClusterer,
     events: EventDetector,
     ids: Mutex<Option<ModelIds>>,
-    themes: Mutex<Option<crate::themes::ThemeClassifier>>,
+    themes: Arc<Mutex<Option<crate::themes::ThemeClassifier>>>,
 }
 
 impl std::fmt::Debug for AiJobHandler {
@@ -138,8 +138,14 @@ impl AiJobHandler {
             faces: FaceClusterer::default(),
             events: EventDetector::default(),
             ids: Mutex::new(None),
-            themes: Mutex::new(None),
+            themes: Arc::new(Mutex::new(None)),
         }
+    }
+
+    #[must_use]
+    pub fn with_shared_themes(mut self, themes: Arc<Mutex<Option<crate::themes::ThemeClassifier>>>) -> Self {
+        self.themes = themes;
+        self
     }
 
     #[must_use]

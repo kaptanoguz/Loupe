@@ -5,8 +5,10 @@
 use std::borrow::Cow;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use http::{Request, Response};
 use loupe_core::{ImportSessionId, LibraryId, MediaId};
@@ -105,6 +107,8 @@ pub struct AppCore {
     verifier: Arc<Verifier>,
     workers: Mutex<Option<WorkerPool>>,
     watchers: Mutex<Vec<(LibraryId, LibraryWatcher)>>,
+    sidebar_rev: AtomicU64,
+    sidebar_heavy: Mutex<Option<(u64, Instant, u64, u64)>>,
 }
 
 impl std::fmt::Debug for AppCore {
@@ -114,6 +118,10 @@ impl std::fmt::Debug for AppCore {
 }
 
 impl AppCore {
+    fn bump_sidebar_rev(&self) {
+        self.sidebar_rev.fetch_add(1, Ordering::Relaxed);
+    }
+
     pub fn open(cfg: AppConfig) -> AppResult<Arc<Self>> {
         let file = FileSecretStore::new(cfg.data_dir.join("secrets"));
         let secrets = Arc::new(if cfg.secret_service {
@@ -179,6 +187,8 @@ impl AppCore {
             verifier: Arc::new(Verifier::default()),
             workers: Mutex::new(None),
             watchers: Mutex::new(Vec::new()),
+            sidebar_rev: AtomicU64::new(0),
+            sidebar_heavy: Mutex::new(None),
         });
         core.libraries.refresh()?;
         core.start_workers()?;
@@ -290,6 +300,7 @@ impl AppCore {
             return Ok(());
         }
         self.ranks.clear();
+        self.bump_sidebar_rev();
         self.queue.enqueue_batch(&post_import_jobs(ids))?;
         self.network.enqueue_new(ids)
     }
@@ -396,6 +407,7 @@ impl AppCore {
         let removed = tokio::task::spawn_blocking(move || {
             let n = this.libraries.remove(lib)?;
             this.ranks.clear();
+            this.bump_sidebar_rev();
             this.restart_watchers()?;
             Ok::<_, AppError>(n)
         })
@@ -468,6 +480,7 @@ impl AppCore {
     pub fn trash_media(&self, ids: &[i64]) -> AppResult<u64> {
         let out = crate::trash::soft_trash(&self.pool, ids)?;
         self.ranks.clear();
+        self.bump_sidebar_rev();
         Ok(out)
     }
 
@@ -475,6 +488,7 @@ impl AppCore {
     pub fn restore_media(&self, ids: &[i64]) -> AppResult<u64> {
         let out = crate::trash::restore(&self.pool, ids)?;
         self.ranks.clear();
+        self.bump_sidebar_rev();
         Ok(out)
     }
 
@@ -490,6 +504,7 @@ impl AppCore {
     ) -> AppResult<crate::trash::TrashResultDto> {
         let out = crate::trash::purge_media(&self.pool, &self.libraries, trasher, ids)?;
         self.ranks.clear();
+        self.bump_sidebar_rev();
         Ok(out)
     }
 
@@ -497,6 +512,7 @@ impl AppCore {
     pub fn empty_trash(&self) -> AppResult<crate::trash::TrashResultDto> {
         let out = crate::trash::empty_trash(&self.pool, &self.libraries, &crate::trash::SystemTrash)?;
         self.ranks.clear();
+        self.bump_sidebar_rev();
         Ok(out)
     }
 
@@ -504,6 +520,7 @@ impl AppCore {
     pub fn refresh_libraries(self: &Arc<Self>) -> AppResult<Vec<LibraryDto>> {
         let libs = self.libraries.refresh()?;
         self.restart_watchers()?;
+        self.bump_sidebar_rev();
         Ok(libs)
     }
 
@@ -519,6 +536,7 @@ impl AppCore {
     ) -> AppResult<(LibraryDto, Option<ImportSessionDto>)> {
         let lib = self.libraries.add_root(path, name, managed)?;
         self.restart_watchers()?;
+        self.bump_sidebar_rev();
         let scan = match lib.root {
             Some(_) => Some(self.imports.scan_reference(LibraryId(lib.id))?),
             None => None,
@@ -543,6 +561,7 @@ impl AppCore {
     }
 
     pub fn start_import(&self, req: &ImportRequest) -> AppResult<ImportSessionDto> {
+        self.bump_sidebar_rev();
         self.imports.start(req)
     }
 
@@ -585,6 +604,7 @@ impl AppCore {
     /// Favori, arşiv veya açıklama alanlarını günceller (yan dosya yazımı yok).
     pub fn update_media(&self, req: &MediaPatchRequest) -> AppResult<Vec<MediaPatchResult>> {
         self.ranks.clear();
+        self.bump_sidebar_rev();
         culling::apply(&self.pool, req)
     }
 
@@ -609,13 +629,13 @@ impl AppCore {
 
     /// Yapay zekâ (CLIP + meta veri) ile oluşturulan otomatik tema ve özel gün grupları.
     pub fn themes(&self) -> AppResult<Vec<crate::ThemeGroupDto>> {
-        let clf = self.ai.theme_classifier();
+        let clf = self.ai.theme_classifier(&self.pool);
         immich::themes(&self.pool, clf.as_ref())
     }
 
     /// "Silmek İsteyebilirsin": ekran görüntüleri, belge/malzeme/boş oda ve kalitesiz kareler.
     pub fn cleanup(&self) -> AppResult<Vec<crate::CleanupGroupDto>> {
-        let clf = self.ai.theme_classifier();
+        let clf = self.ai.theme_classifier(&self.pool);
         immich::cleanup(&self.pool, clf.as_ref())
     }
 
@@ -748,9 +768,10 @@ impl AppCore {
     /// Etkinlik kümelemesini yapay zekâ temalandırmasıyla hemen çalıştırır (kilitli etkinliklere dokunmaz).
     pub fn recluster_events(&self) -> AppResult<Vec<EventCard>> {
         let detector = loupe_ai::EventDetector::default();
-        let clf = self.ai.theme_classifier();
+        let clf = self.ai.theme_classifier(&self.pool);
         loupe_ai::jobs::write_tx(&self.pool, |c| detector.recluster_with_classifier(c, clf.as_ref()))?;
         self.ranks.clear();
+        self.bump_sidebar_rev();
         moments::list(&self.pool)
     }
 
@@ -818,20 +839,22 @@ impl AppCore {
 
     /// Arka plan işlerini duraklatır/sürdürür (görünen küçük resimler durmaz).
     pub fn set_paused(&self, paused: bool) -> AppResult<AiStatusDto> {
-        ai::put_setting(&self.pool, ai::SETTING_PAUSED, &serde_json::Value::Bool(paused))?;
+        // Önce bellekteki kısıtlayıcıyı anında güncelle; ardından SQLite'a kalıcı yaz.
         if let Some(w) = self.workers.lock().map_err(|_| AppError::Poisoned)?.as_ref() {
             if paused { w.pause() } else { w.resume() }
         }
+        ai::put_setting(&self.pool, ai::SETTING_PAUSED, &serde_json::Value::Bool(paused))?;
         self.ai_status()
     }
 
     /// `quiet` | `balanced` | `full`: aynı anda çalışan genel işçi sayısı.
     pub fn set_resource_mode(&self, mode: &str) -> AppResult<AiStatusDto> {
         let m = ai::parse_mode(mode)?;
-        ai::put_setting(&self.pool, ai::SETTING_MODE, &serde_json::Value::from(ai::mode_name(m)))?;
+        // Önce işçilerin atomik modunu anında değiştir ki eşzamanlı durum yoklamaları eski moda geri dönmesin.
         if let Some(w) = self.workers.lock().map_err(|_| AppError::Poisoned)?.as_ref() {
             w.set_mode(m);
         }
+        ai::put_setting(&self.pool, ai::SETTING_MODE, &serde_json::Value::from(ai::mode_name(m)))?;
         self.ai_status()
     }
 
@@ -968,8 +991,26 @@ impl AppCore {
                       GROUP BY ROUND(gps_lat, 1), ROUND(gps_lon, 1))")?,
             ))
         })?;
-        let dup_groups = immich::duplicates(&self.pool).map(|g| g.len() as u64).unwrap_or(0);
-        let cleanup_count: u64 = self.cleanup().map(|gs| gs.iter().map(|g| g.count as u64).sum()).unwrap_or(0);
+        let cur_rev = self.sidebar_rev.load(Ordering::Relaxed);
+        let cached = self
+            .sidebar_heavy
+            .lock()
+            .ok()
+            .and_then(|g| *g)
+            .filter(|&(rev, at, _, _)| rev == cur_rev && at.elapsed() < Duration::from_secs(15));
+        let (dup_groups, cleanup_count) = if let Some((_, _, d, cl)) = cached {
+            (d, cl)
+        } else {
+            let d = immich::duplicate_group_count(&self.pool).unwrap_or(0);
+            // Kenar çubuğu hiçbir zaman ONNX model yüklemesini/kodlamasını bekletmez:
+            // sınıflandırıcı önbellekte hazırsa onu kullanır, değilse hızlı meta veri sayımı yapar.
+            let clf = self.ai.try_cached_theme_classifier(&self.pool);
+            let cl = immich::cleanup_count(&self.pool, clf.as_ref()).unwrap_or(0);
+            if let Ok(mut g) = self.sidebar_heavy.lock() {
+                *g = Some((cur_rev, Instant::now(), d, cl));
+            }
+            (d, cl)
+        };
         Ok(SidebarDto {
             libraries,
             views: vec![

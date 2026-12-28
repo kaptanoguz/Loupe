@@ -87,7 +87,7 @@ fn migrations_apply_once_and_pragmas_hold() {
             let fk: i64 = c.query_row("PRAGMA foreign_keys", [], |r| r.get(0))?;
             let mmap: i64 = c.query_row("PRAGMA mmap_size", [], |r| r.get(0))?;
             let busy: i64 = c.query_row("PRAGMA busy_timeout", [], |r| r.get(0))?;
-            assert_eq!((mode.as_str(), sync, fk, mmap, busy), ("wal", 1, 1, 256 * 1024 * 1024, 5000));
+            assert_eq!((mode.as_str(), sync, fk, mmap, busy), ("wal", 1, 1, 256 * 1024 * 1024, 15_000));
             Ok(())
         })
         .unwrap();
