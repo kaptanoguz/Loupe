@@ -5,10 +5,31 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+pub use loupe_ai::{CleanupGroup as CleanupGroupDto, CleanupItem as CleanupItemDto, ThemeGroup as ThemeGroupDto};
 use loupe_db::Pool;
 use serde::Serialize;
 
-use crate::AppResult;
+use crate::{AppError, AppResult};
+
+/// Yapay zekâ destekli tema ve özel gün grupları (aile, doğum günü, okul, kamp, tatil vb.).
+pub fn themes(pool: &Pool, classifier: Option<&loupe_ai::ThemeClassifier>) -> AppResult<Vec<ThemeGroupDto>> {
+    let mut out: Option<Result<Vec<ThemeGroupDto>, loupe_ai::AiError>> = None;
+    pool.read(|c| {
+        out = Some(loupe_ai::themes::group_library_themes(c, classifier));
+        Ok(())
+    })?;
+    out.transpose().map_err(AppError::from).map(|v| v.unwrap_or_default())
+}
+
+/// "Silmek İsteyebilirsin": ekran görüntüleri, belge/malzeme/boş oda ve kalitesiz fotoğraflar.
+pub fn cleanup(pool: &Pool, classifier: Option<&loupe_ai::ThemeClassifier>) -> AppResult<Vec<CleanupGroupDto>> {
+    let mut out: Option<Result<Vec<CleanupGroupDto>, loupe_ai::AiError>> = None;
+    pool.read(|c| {
+        out = Some(loupe_ai::themes::group_cleanup_candidates(c, classifier));
+        Ok(())
+    })?;
+    out.transpose().map_err(AppError::from).map(|v| v.unwrap_or_default())
+}
 
 /// Benzer fotoğraf sayılması için en büyük Hamming uzaklığı (64 bit içinde ≤ 6 bit fark).
 pub const MAX_DUP_HAMMING: u32 = 6;
@@ -79,12 +100,13 @@ struct MemoryRow {
     taken_utc: i64,
     tz_off: Option<i32>,
     fav: bool,
+    clean: bool,
+    has_face: bool,
 }
 
 struct MemoryBucket {
-    cover_is_fav: bool,
+    cover_score: (bool, bool, bool, i32),
     cover_hash: String,
-    best_diff: i32,
     month: u32,
     day: u32,
     media_ids: Vec<i64>,
@@ -99,13 +121,45 @@ pub fn memories(pool: &Pool, now_utc_ms: i64) -> AppResult<Vec<MemoryCardDto>> {
 
     let rows: Vec<MemoryRow> = pool.read(|c| {
         Ok(c.prepare_cached(
-            "SELECT id, blake3, taken_at_utc, tz_offset_min, is_favorite
-               FROM media_files
-              WHERE soft_deleted_at IS NULL AND is_archived = 0
-              ORDER BY taken_at_utc ASC, id ASC",
+            "SELECT m.id, m.blake3, m.taken_at_utc, m.tz_offset_min, m.is_favorite,
+                    m.file_type, m.original_filename, m.rel_path, m.description,
+                    m.width, m.height, m.size_bytes,
+                    (m.camera_make IS NOT NULL OR m.camera_model IS NOT NULL),
+                    EXISTS(SELECT 1 FROM faces f WHERE f.media_id = m.id AND f.is_rejected = 0)
+               FROM media_files m
+              WHERE m.soft_deleted_at IS NULL AND m.is_archived = 0
+              ORDER BY m.taken_at_utc ASC, m.id ASC",
         )?
         .query_map([], |r| {
-            Ok(MemoryRow { id: r.get(0)?, blake: r.get(1)?, taken_utc: r.get(2)?, tz_off: r.get(3)?, fav: r.get(4)? })
+            let ft: String = r.get(5)?;
+            let fname: String = r.get(6)?;
+            let rel: String = r.get(7)?;
+            let desc: String = r.get(8)?;
+            let w: Option<i64> = r.get(9)?;
+            let h: Option<i64> = r.get(10)?;
+            let sz: i64 = r.get(11)?;
+            let exif: bool = r.get(12)?;
+            let has_face: bool = r.get(13)?;
+            let clean = loupe_ai::themes::is_clean_cover_metadata(
+                &ft,
+                &fname,
+                &rel,
+                &desc,
+                w.and_then(|v| u32::try_from(v).ok()),
+                h.and_then(|v| u32::try_from(v).ok()),
+                u64::try_from(sz).unwrap_or(0),
+                exif,
+                has_face,
+            );
+            Ok(MemoryRow {
+                id: r.get(0)?,
+                blake: r.get(1)?,
+                taken_utc: r.get(2)?,
+                tz_off: r.get(3)?,
+                fav: r.get(4)?,
+                clean,
+                has_face,
+            })
         })?
         .collect::<Result<_, _>>()?)
     })?;
@@ -124,20 +178,19 @@ pub fn memories(pool: &Pool, now_utc_ms: i64) -> AppResult<Vec<MemoryCardDto>> {
         let diff = raw_diff.min(365 - raw_diff);
         if diff <= 3 {
             let hash = hex_of(&row.blake);
+            // Düzgün (ekran görüntüsü/kalitesiz olmayan), favori, yüz içeren ve tam güne en yakın fotoğraf kapak olur.
+            let score = (row.clean, row.fav, row.has_face, -diff);
             let entry = by_year.entry(y).or_insert_with(|| MemoryBucket {
-                cover_is_fav: row.fav,
+                cover_score: score,
                 cover_hash: hash.clone(),
-                best_diff: diff,
                 month: m,
                 day: d,
                 media_ids: Vec::new(),
             });
             entry.media_ids.push(row.id);
-            // Tam gün eşleşmesi ya da favori fotoğraf kapak olarak tercih edilir.
-            if (row.fav && !entry.cover_is_fav) || (row.fav == entry.cover_is_fav && diff < entry.best_diff) {
-                entry.cover_is_fav = row.fav;
+            if score > entry.cover_score {
+                entry.cover_score = score;
                 entry.cover_hash = hash;
-                entry.best_diff = diff;
                 entry.month = m;
                 entry.day = d;
             }

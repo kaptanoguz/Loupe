@@ -138,6 +138,10 @@ describe("App", () => {
     await fireEvent.click(within(nav).getByRole("button", { name: /^Keşfet/ }));
     const explore = await screen.findByRole("region", { name: "Keşfet" });
     expect(within(explore).getByText("Yıllar Önce Bugün")).toBeTruthy();
+    expect(await within(explore).findByText("Yapay Zekâ Temaları")).toBeTruthy();
+    const bdayCard = await within(explore).findByRole("button", { name: "Doğum Günü" });
+    await fireEvent.click(bdayCard);
+    expect(await screen.findByRole("heading", { name: "Doğum Günü" })).toBeTruthy();
 
     await fireEvent.click(within(nav).getByRole("button", { name: /^Yerler/ }));
     expect(await screen.findByRole("application", { name: "Yerler haritası" })).toBeTruthy();
@@ -148,6 +152,14 @@ describe("App", () => {
     const cleanBtns = within(dups).getAllByRole("button", { name: /^En İyisini Tut/ });
     await fireEvent.click(cleanBtns[0] as HTMLElement);
     await waitFor(() => expect(within(dups).getAllByText("Önerilen").length).toBe(1));
+
+    await fireEvent.click(within(nav).getByRole("button", { name: /^Silmek İsteyebilirsin/ }));
+    const cleanup = await screen.findByRole("region", { name: "Silmek İsteyebilirsin" });
+    expect(await within(cleanup).findByRole("heading", { name: /^Ekran Görüntüleri/ })).toBeTruthy();
+    expect(within(cleanup).getByRole("heading", { name: /^Belge, Malzeme ve Kayıtlar/ })).toBeTruthy();
+    const trashAllBtns = within(cleanup).getAllByRole("button", { name: /^Tümünü Çöpe At/ });
+    await fireEvent.click(trashAllBtns[0] as HTMLElement);
+    await waitFor(() => expect(within(cleanup).queryByRole("heading", { name: /^Ekran Görüntüleri/ })).toBeNull());
   });
 
   it("çift tıklama Loupe'u açar; videolarda uygulama içi video oynatıcı görünür", async () => {

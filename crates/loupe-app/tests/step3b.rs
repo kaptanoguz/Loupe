@@ -476,3 +476,99 @@ async fn pairing_qr_devices_cloud_settings_and_recovery_key() {
     }
     fx.core.shutdown().await;
 }
+
+#[tokio::test]
+async fn trashing_or_excluding_event_cover_immediately_rotates_cover_and_updates_sidebar() {
+    let fx = Fx::new(false);
+    fx.shoot();
+    fx.import();
+    let ids: Vec<i64> = fx.slice(View::All).items.into_iter().map(|i| i.id).collect();
+    assert!(ids.len() >= 3);
+    let ev = fx.core.create_event("Doğum Günü", &ids[..3]).unwrap();
+    let initial_cover = ev.cover_hash.clone().expect("etkinlik kapağı olmalı");
+    assert_eq!(ev.count, 3);
+
+    // Kapak fotoğrafının kimliğini bul.
+    let cover_id: i64 = fx
+        .core
+        .pool()
+        .read(|c| {
+            Ok(c.query_row("SELECT id FROM media_files WHERE lower(hex(blake3)) = ?1", [&initial_cover], |r| r.get(0))?)
+        })
+        .unwrap();
+
+    // 1. Kapak fotoğrafını çöpe at: kapak hemen başka fotoğrafa geçmeli ve silinen kapak geri dönmemeli.
+    assert_eq!(fx.core.trash_media(&[cover_id]).unwrap(), 1);
+    let after_trash = fx.core.events().unwrap();
+    let card = after_trash.iter().find(|e| e.id == ev.id).expect("etkinlik 2 fotoğrafla kalmalı");
+    assert_eq!(card.count, 2);
+    let next_cover = card.cover_hash.clone().expect("yeni kapak seçilmeli");
+    assert_ne!(next_cover, initial_cover, "silinen fotoğraf kapakta kalmamalı");
+
+    // 2. Yeni kapağı etkinlikten çıkar: kapak kalan son fotoğrafa geçmeli.
+    let next_cover_id: i64 = fx
+        .core
+        .pool()
+        .read(|c| {
+            Ok(c.query_row("SELECT id FROM media_files WHERE lower(hex(blake3)) = ?1", [&next_cover], |r| r.get(0))?)
+        })
+        .unwrap();
+    let after_exclude = fx.core.exclude_from_event(ev.id, &[next_cover_id]).unwrap();
+    assert_eq!(after_exclude.count, 1);
+    let last_cover = after_exclude.cover_hash.clone().expect("son fotoğraf kapak olmalı");
+    assert_ne!(last_cover, next_cover, "çıkarılan fotoğraf kapakta kalmamalı");
+    assert_ne!(last_cover, initial_cover);
+
+    // 3. Kalan son fotoğrafı da çöpe at: etkinlik gizlenir, kenar çubuğu sayacı 0 olur.
+    let last_id: i64 = fx
+        .core
+        .pool()
+        .read(|c| {
+            Ok(c.query_row("SELECT id FROM media_files WHERE lower(hex(blake3)) = ?1", [&last_cover], |r| r.get(0))?)
+        })
+        .unwrap();
+    assert_eq!(fx.core.trash_media(&[last_id]).unwrap(), 1);
+    assert!(fx.core.events().unwrap().iter().all(|e| e.id != ev.id));
+    let sb = fx.core.sidebar().unwrap();
+    let ev_count = sb.views.iter().find(|v| v.key == "events").map(|v| v.count).unwrap_or(99);
+    assert_eq!(ev_count, 0);
+
+    // 4. Fotoğrafı geri yükle: etkinlik geçerli kapakla geri gelir.
+    assert_eq!(fx.core.restore_media(&[cover_id]).unwrap(), 1);
+    let restored = fx.core.events().unwrap();
+    let restored_card = restored.iter().find(|e| e.id == ev.id).expect("geri yüklenen etkinlik görünmeli");
+    assert_eq!(restored_card.count, 1);
+    assert_eq!(restored_card.cover_hash.as_deref(), Some(initial_cover.as_str()));
+
+    fx.core.shutdown().await;
+}
+
+#[tokio::test]
+async fn cleanup_lists_screenshots_utility_and_low_quality_while_themes_prioritize_family_birthday_school() {
+    let fx = Fx::new(false);
+    // Düzgün yaşam fotoğrafları + ekran görüntüsü + malzeme/kiracı fotoğrafı + düşük kaliteli kare.
+    write(&fx.card.join("aile_bulusma.jpg"), &scene([120, 110, 100], Some((AYSE, (100, 120)))), 0);
+    write(&fx.card.join("okul_mezuniyet.jpg"), &scene([110, 120, 130], Some((MEHMET, (200, 150)))), 1);
+    write(&fx.card.join("dogum_gunu_pasta.jpg"), &scene([140, 120, 100], Some((AYSE, (300, 120)))), 2);
+    write(&fx.card.join("Screenshot_20251024.jpg"), &scene([80, 80, 80], None), 3);
+    write(&fx.card.join("gemi_malzeme_envanter.jpg"), &scene([90, 95, 100], None), 4);
+    let tiny = RgbImage::from_pixel(240, 180, Rgb([60, 60, 60]));
+    write(&fx.card.join("bulanik_kucuk.jpg"), &tiny, 5);
+    fx.import();
+
+    let cleanup = fx.core.cleanup().unwrap();
+    let keys: Vec<&str> = cleanup.iter().map(|g| g.key.as_str()).collect();
+    assert!(keys.contains(&"screenshots"), "{keys:?}");
+    assert!(keys.contains(&"utility_clutter"), "{keys:?}");
+    assert!(keys.contains(&"low_quality"), "{keys:?}");
+
+    let themes = fx.core.themes().unwrap();
+    let theme_keys: Vec<&str> = themes.iter().map(|t| t.key.as_str()).collect();
+    assert_eq!(&theme_keys[..3], &["family", "birthday", "school"], "{theme_keys:?}");
+
+    let sb = fx.core.sidebar().unwrap();
+    let cleanup_count = sb.views.iter().find(|v| v.key == "cleanup").map(|v| v.count).unwrap_or(0);
+    assert!(cleanup_count >= 3, "cleanup sidebar count: {cleanup_count}");
+
+    fx.core.shutdown().await;
+}

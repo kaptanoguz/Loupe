@@ -115,6 +115,14 @@ fn commands_round_trip_through_ipc() {
     assert!(call(&w, "list_memories", json!({})).unwrap().is_array());
     assert!(call(&w, "list_places", json!({})).unwrap().is_array());
     assert!(call(&w, "list_duplicates", json!({})).unwrap().is_array());
+    let themes = call(&w, "list_themes", json!({})).unwrap();
+    let theme_arr = themes.as_array().unwrap();
+    assert!(
+        theme_arr.iter().any(|t| t["key"] == "vacation" && t["count"] == 1),
+        "açıklamadaki Tatil sözcüğü tema grubu oluşturmalı: {themes}"
+    );
+    assert!(call(&w, "recluster_events", json!({})).unwrap().is_array());
+    assert!(call(&w, "list_cleanup", json!({})).unwrap().is_array());
 
     // Uygulama içi Çöp Kutusu ve geri yükleme
     assert_eq!(call(&w, "trash_media", json!({ "ids": [first] })).unwrap(), 1);

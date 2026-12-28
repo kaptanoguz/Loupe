@@ -18,6 +18,8 @@ use crate::{AppError, AppResult};
 pub struct EventCard {
     pub id: i64,
     pub title: String,
+    /// Yapay zekâ anlamsal tema anahtarı (`birthday`, `camping`, `vacation`, vb.).
+    pub category: Option<String>,
     /// `12–15 Ekim 2026`
     pub range: String,
     pub start_utc: i64,
@@ -35,11 +37,19 @@ pub struct EventCard {
 const CARD_SQL: &str = "SELECT e.id, e.title, e.start_utc, e.end_utc, e.is_locked, e.origin,
        (SELECT count(*) FROM event_media em JOIN media_files m ON m.id = em.media_id
          WHERE em.event_id = e.id AND em.source <> 'user_excluded' AND m.soft_deleted_at IS NULL),
-       (SELECT lower(hex(m.blake3)) FROM media_files m WHERE m.id = COALESCE(e.cover_media_id,
+       (SELECT lower(hex(m.blake3)) FROM media_files m WHERE m.id = COALESCE(
+          (SELECT emc.media_id FROM event_media emc JOIN media_files mc ON mc.id = emc.media_id
+            WHERE emc.event_id = e.id AND emc.media_id = e.cover_media_id
+              AND emc.source <> 'user_excluded' AND mc.soft_deleted_at IS NULL
+            LIMIT 1),
           (SELECT em.media_id FROM event_media em JOIN media_files m2 ON m2.id = em.media_id
             WHERE em.event_id = e.id AND em.source <> 'user_excluded' AND m2.soft_deleted_at IS NULL
-            ORDER BY m2.rating DESC, m2.is_favorite DESC, m2.taken_at_utc LIMIT 1))),
-       COALESCE(l.user_label, l.locality, l.admin2, l.admin1, l.country)
+            ORDER BY m2.is_favorite DESC, m2.rating DESC,
+                     EXISTS(SELECT 1 FROM faces f WHERE f.media_id = m2.id AND f.is_rejected = 0) DESC,
+                     (COALESCE(m2.width, 0) * COALESCE(m2.height, 0)) DESC,
+                     m2.taken_at_utc, m2.id LIMIT 1))),
+       COALESCE(l.user_label, l.locality, l.admin2, l.admin1, l.country),
+       e.category
   FROM events e LEFT JOIN locations l ON l.id = e.location_id";
 
 fn card(r: &rusqlite::Row<'_>) -> rusqlite::Result<EventCard> {
@@ -47,6 +57,7 @@ fn card(r: &rusqlite::Row<'_>) -> rusqlite::Result<EventCard> {
     Ok(EventCard {
         id: r.get(0)?,
         title: r.get(1)?,
+        category: r.get(9)?,
         range: event_subtitle(&format!("{start}:{end}")).unwrap_or_default(),
         start_utc: start,
         end_utc: end,
@@ -77,7 +88,9 @@ pub fn get(pool: &Pool, id: i64) -> AppResult<EventCard> {
 fn refresh_count(c: &rusqlite::Connection, id: i64) -> Result<(), loupe_ai::AiError> {
     c.execute(
         "UPDATE events SET media_count = (SELECT count(*) FROM event_media em
-           WHERE em.event_id = events.id AND em.source <> 'user_excluded') WHERE id = ?1",
+            JOIN media_files m ON m.id = em.media_id
+           WHERE em.event_id = events.id AND em.source <> 'user_excluded' AND m.soft_deleted_at IS NULL)
+          WHERE id = ?1",
         [id],
     )?;
     Ok(())

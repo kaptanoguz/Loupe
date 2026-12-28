@@ -63,7 +63,8 @@ export function isPageView(v: View): boolean {
     v.kind === "explore" ||
     v.kind === "people" ||
     v.kind === "events" ||
-    v.kind === "duplicates"
+    v.kind === "duplicates" ||
+    v.kind === "cleanup"
   );
 }
 

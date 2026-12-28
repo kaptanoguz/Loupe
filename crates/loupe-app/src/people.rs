@@ -84,16 +84,31 @@ fn face_ref(conn: &Connection, face: Option<i64>) -> AppResult<Option<FaceRef>> 
         .optional()?)
 }
 
-/// En iyi yüz: kapak yoksa kalitesi en yüksek olan.
+/// En iyi yüz: kapak yoksa ya da kapak fotoğrafı silindiyse kalitesi en yüksek geçerli yüz.
 fn best_face(conn: &Connection, cover: Option<i64>, where_sql: &str, id: i64) -> AppResult<Option<i64>> {
     use rusqlite::OptionalExtension;
-    if cover.is_some() {
-        return Ok(cover);
+    if let Some(cid) = cover {
+        let valid: Option<i64> = conn
+            .prepare_cached(&format!(
+                "SELECT f.id FROM faces f
+                   JOIN media_files m ON m.id = f.media_id
+                   LEFT JOIN face_clusters c ON c.id = f.cluster_id
+                  WHERE f.id = ?2 AND f.is_rejected = 0 AND m.soft_deleted_at IS NULL AND {where_sql}
+                  LIMIT 1"
+            ))?
+            .query_row(rusqlite::params![id, cid], |r| r.get(0))
+            .optional()?;
+        if valid.is_some() {
+            return Ok(valid);
+        }
     }
     Ok(conn
         .prepare_cached(&format!(
-            "SELECT f.id FROM faces f LEFT JOIN face_clusters c ON c.id = f.cluster_id
-              WHERE f.is_rejected = 0 AND {where_sql} ORDER BY f.quality DESC, f.id LIMIT 1"
+            "SELECT f.id FROM faces f
+               JOIN media_files m ON m.id = f.media_id
+               LEFT JOIN face_clusters c ON c.id = f.cluster_id
+              WHERE f.is_rejected = 0 AND m.soft_deleted_at IS NULL AND {where_sql}
+              ORDER BY f.quality DESC, f.id LIMIT 1"
         ))?
         .query_row([id], |r| r.get(0))
         .optional()?)
@@ -221,6 +236,7 @@ pub fn rename_person(pool: &Pool, person: i64, name: &str) -> AppResult<i64> {
                 person
             }
         };
+        let _ = FaceClusterer::default().match_named_persons(c)?;
         loupe_ai::faces::refresh_person_counts(c)?;
         Ok(target)
     })?)
@@ -236,6 +252,7 @@ pub fn merge(pool: &Pool, into: i64, from: &[i64]) -> AppResult<()> {
         for &f in from {
             fc.merge(c, ClusterId(into), ClusterId(f))?;
         }
+        let _ = fc.match_named_persons(c)?;
         Ok(())
     })?;
     Ok(())
@@ -257,6 +274,7 @@ pub fn merge_persons(pool: &Pool, into: i64, from: &[i64]) -> AppResult<()> {
             c.execute("UPDATE faces SET person_override_id = ?1 WHERE person_override_id = ?2", [into, f])?;
             c.execute("DELETE FROM persons WHERE id = ?1", [f])?;
         }
+        let _ = FaceClusterer::default().match_named_persons(c)?;
         loupe_ai::faces::refresh_person_counts(c)?;
         Ok(())
     })?;
@@ -280,10 +298,15 @@ pub fn assign_face(pool: &Pool, face: i64, person: i64) -> AppResult<()> {
             .query_row([person], |r| r.get(0))
             .optional()?;
         match cluster {
-            Some(k) => fc.move_face(c, FaceId(face), ClusterId(k)),
+            Some(k) => {
+                fc.move_face(c, FaceId(face), ClusterId(k))?;
+                let _ = fc.match_named_persons(c)?;
+                Ok(())
+            }
             None => {
                 let k = fc.detach_face(c, FaceId(face))?;
                 c.execute("UPDATE face_clusters SET person_id = ?1 WHERE id = ?2", [person, k.0])?;
+                let _ = fc.match_named_persons(c)?;
                 loupe_ai::faces::refresh_person_counts(c)
             }
         }

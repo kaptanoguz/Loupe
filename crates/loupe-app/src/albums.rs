@@ -42,9 +42,14 @@ fn same_name(c: &Connection, name: &str, except: Option<i64>) -> AppResult<bool>
 }
 
 fn get(c: &Connection, id: i64) -> AppResult<AlbumDto> {
-    c.query_row("SELECT id, name, media_count FROM albums WHERE id = ?1 AND kind = 'album'", [id], |r| {
-        Ok(AlbumDto { id: r.get(0)?, name: r.get(1)?, media_count: r.get(2)? })
-    })
+    c.query_row(
+        "SELECT id, name,
+                (SELECT count(*) FROM album_media am JOIN media_files m ON m.id = am.media_id
+                  WHERE am.album_id = albums.id AND m.soft_deleted_at IS NULL)
+           FROM albums WHERE id = ?1 AND kind = 'album'",
+        [id],
+        |r| Ok(AlbumDto { id: r.get(0)?, name: r.get(1)?, media_count: r.get(2)? }),
+    )
     .optional()?
     .ok_or(AppError::NotFound { entity: "albüm", id })
 }
@@ -53,7 +58,10 @@ fn get(c: &Connection, id: i64) -> AppResult<AlbumDto> {
 pub fn list(pool: &Pool) -> AppResult<Vec<AlbumDto>> {
     Ok(pool.read(|c| {
         Ok(c.prepare_cached(
-            "SELECT id, name, media_count FROM albums WHERE kind = 'album' ORDER BY name COLLATE NOCASE, id",
+            "SELECT id, name,
+                    (SELECT count(*) FROM album_media am JOIN media_files m ON m.id = am.media_id
+                      WHERE am.album_id = albums.id AND m.soft_deleted_at IS NULL)
+               FROM albums WHERE kind = 'album' ORDER BY name COLLATE NOCASE, id",
         )?
         .query_map([], |r| Ok(AlbumDto { id: r.get(0)?, name: r.get(1)?, media_count: r.get(2)? }))?
         .collect::<Result<_, _>>()?)
@@ -137,7 +145,20 @@ pub fn remove(pool: &Pool, id: i64, media: &[i64]) -> AppResult<u64> {
                 removed += del.execute(params![id, m])? as u64;
             }
         }
-        tx.execute("UPDATE albums SET updated_at = ?2 WHERE id = ?1", params![id, now_ms()])?;
+        tx.execute(
+            "UPDATE albums SET
+                cover_media_id = COALESCE(
+                    (SELECT amc.media_id FROM album_media amc JOIN media_files mc ON mc.id = amc.media_id
+                      WHERE amc.album_id = ?1 AND amc.media_id = albums.cover_media_id AND mc.soft_deleted_at IS NULL
+                      LIMIT 1),
+                    (SELECT am.media_id FROM album_media am JOIN media_files m ON m.id = am.media_id
+                      WHERE am.album_id = ?1 AND m.soft_deleted_at IS NULL
+                      ORDER BY am.position, am.media_id LIMIT 1)
+                ),
+                updated_at = ?2
+              WHERE id = ?1",
+            params![id, now_ms()],
+        )?;
         tx.commit()?;
         Ok(removed)
     })

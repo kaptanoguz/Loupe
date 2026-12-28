@@ -12,6 +12,7 @@ export type View =
   | { kind: "archived" }
   | { kind: "trash" }
   | { kind: "duplicates" }
+  | { kind: "cleanup" }
   | { kind: "library"; id: number }
   | { kind: "events" }
   | { kind: "people" }
@@ -34,6 +35,7 @@ export type ViewKey =
   | "people"
   | "places"
   | "duplicates"
+  | "cleanup"
   | "archived"
   | "trash";
 
@@ -239,6 +241,34 @@ export interface MemoryCardDto {
   count: number;
   coverHash: string;
   mediaIds: number[];
+}
+
+export interface ThemeGroupDto {
+  key: string;
+  titleTr: string;
+  priority: number;
+  count: number;
+  coverHash: string;
+  mediaIds: number[];
+}
+
+export interface CleanupItemDto {
+  id: number;
+  hash: string;
+  fileName: string;
+  sizeBytes: number;
+  width: number | null;
+  height: number | null;
+  takenAtUtc: number;
+  reason: string;
+}
+
+export interface CleanupGroupDto {
+  key: string;
+  titleTr: string;
+  count: number;
+  totalBytes: number;
+  items: CleanupItemDto[];
 }
 
 export interface PlacePinDto {
@@ -448,6 +478,7 @@ export interface PeopleDto {
 export interface EventCard {
   id: number;
   title: string;
+  category: string | null;
   range: string;
   startUtc: number;
   endUtc: number;

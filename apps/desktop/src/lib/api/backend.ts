@@ -13,6 +13,7 @@ import type {
   AlbumDto,
   AppErrorDto,
   AutoTone,
+  CleanupGroupDto,
   EditRecipe,
   EditStateDto,
   ExportDto,
@@ -51,6 +52,7 @@ import type {
   SidebarDto,
   SmartAlbumDto,
   StatusDto,
+  ThemeGroupDto,
   TimelineRequest,
   TimelineSlice,
   TrashResultDto,
@@ -90,6 +92,8 @@ export interface Backend {
   listMemories(): Promise<MemoryCardDto[]>;
   listPlaces(): Promise<PlacePinDto[]>;
   listDuplicates(): Promise<DuplicateGroupDto[]>;
+  listThemes(): Promise<ThemeGroupDto[]>;
+  listCleanup(): Promise<CleanupGroupDto[]>;
   sidebar(): Promise<SidebarDto>;
   status(): Promise<StatusDto>;
 
@@ -120,6 +124,7 @@ export interface Backend {
   placePins(): Promise<PlacePin[]>;
 
   listEvents(): Promise<EventCard[]>;
+  reclusterEvents(): Promise<EventCard[]>;
   renameEvent(id: number, title: string): Promise<EventCard>;
   excludeFromEvent(id: number, media: number[]): Promise<EventCard>;
   setEventLocked(id: number, locked: boolean): Promise<EventCard>;
@@ -231,6 +236,8 @@ export const tauriBackend: Backend = {
   listMemories: () => call("list_memories"),
   listPlaces: () => call("list_places"),
   listDuplicates: () => call("list_duplicates"),
+  listThemes: () => call("list_themes"),
+  listCleanup: () => call("list_cleanup"),
   sidebar: () => call("get_sidebar"),
   status: () => call("get_status"),
 
@@ -258,6 +265,7 @@ export const tauriBackend: Backend = {
   placePins: () => call("place_pins"),
 
   listEvents: () => call("list_events"),
+  reclusterEvents: () => call("recluster_events"),
   renameEvent: (id, title) => call("rename_event", { id, title }),
   excludeFromEvent: (id, media) => call("exclude_from_event", { id, media }),
   setEventLocked: (id, locked) => call("set_event_locked", { id, locked }),
