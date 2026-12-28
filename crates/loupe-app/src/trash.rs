@@ -92,6 +92,79 @@ fn trash_command(paths: &[PathBuf]) -> Command {
     c
 }
 
+fn refresh_affected_containers(
+    tx: &rusqlite::Transaction<'_>,
+    event_ids: &[i64],
+    album_ids: &[i64],
+    now: i64,
+) -> rusqlite::Result<()> {
+    let mut ev_stmt = tx.prepare_cached(
+        "UPDATE events SET
+            start_utc = COALESCE((SELECT min(m.taken_at_utc) FROM event_media em JOIN media_files m ON m.id = em.media_id
+                                   WHERE em.event_id = ?1 AND em.source <> 'user_excluded' AND m.soft_deleted_at IS NULL), start_utc),
+            end_utc   = COALESCE((SELECT max(m.taken_at_utc) FROM event_media em JOIN media_files m ON m.id = em.media_id
+                                   WHERE em.event_id = ?1 AND em.source <> 'user_excluded' AND m.soft_deleted_at IS NULL), end_utc),
+            cover_media_id = COALESCE(
+                (SELECT emc.media_id FROM event_media emc JOIN media_files mc ON mc.id = emc.media_id
+                  WHERE emc.event_id = ?1 AND emc.media_id = events.cover_media_id
+                    AND emc.source <> 'user_excluded' AND mc.soft_deleted_at IS NULL
+                  LIMIT 1),
+                (SELECT em.media_id FROM event_media em JOIN media_files m ON m.id = em.media_id
+                  WHERE em.event_id = ?1 AND em.source <> 'user_excluded' AND m.soft_deleted_at IS NULL
+                  ORDER BY m.rating DESC, m.is_favorite DESC, m.taken_at_utc, m.id LIMIT 1)
+            ),
+            media_count = (SELECT count(*) FROM event_media em JOIN media_files m ON m.id = em.media_id
+                            WHERE em.event_id = ?1 AND em.source <> 'user_excluded' AND m.soft_deleted_at IS NULL),
+            updated_at = ?2
+          WHERE id = ?1",
+    )?;
+    for &eid in event_ids {
+        ev_stmt.execute(params![eid, now])?;
+    }
+
+    let mut al_stmt = tx.prepare_cached(
+        "UPDATE albums SET
+            cover_media_id = COALESCE(
+                (SELECT amc.media_id FROM album_media amc JOIN media_files mc ON mc.id = amc.media_id
+                  WHERE amc.album_id = ?1 AND amc.media_id = albums.cover_media_id AND mc.soft_deleted_at IS NULL
+                  LIMIT 1),
+                (SELECT am.media_id FROM album_media am JOIN media_files m ON m.id = am.media_id
+                  WHERE am.album_id = ?1 AND m.soft_deleted_at IS NULL
+                  ORDER BY am.position, am.media_id LIMIT 1)
+            ),
+            updated_at = ?2
+          WHERE id = ?1",
+    )?;
+    for &aid in album_ids {
+        al_stmt.execute(params![aid, now])?;
+    }
+    Ok(())
+}
+
+fn collect_affected_containers(tx: &rusqlite::Transaction<'_>, ids: &[i64]) -> rusqlite::Result<(Vec<i64>, Vec<i64>)> {
+    let mut events = std::collections::BTreeSet::new();
+    let mut albums = std::collections::BTreeSet::new();
+    let mut ev_q = tx.prepare_cached(
+        "SELECT event_id FROM event_media WHERE media_id = ?1
+         UNION
+         SELECT id FROM events WHERE cover_media_id = ?1",
+    )?;
+    let mut al_q = tx.prepare_cached(
+        "SELECT album_id FROM album_media WHERE media_id = ?1
+         UNION
+         SELECT id FROM albums WHERE cover_media_id = ?1",
+    )?;
+    for &id in ids {
+        for r in ev_q.query_map([id], |r| r.get::<_, i64>(0))? {
+            events.insert(r?);
+        }
+        for r in al_q.query_map([id], |r| r.get::<_, i64>(0))? {
+            albums.insert(r?);
+        }
+    }
+    Ok((events.into_iter().collect(), albums.into_iter().collect()))
+}
+
 /// Seçili fotoğrafları uygulama içi Çöp Kutusu'na alır (`soft_deleted_at`).
 pub fn soft_trash(pool: &Pool, ids: &[i64]) -> AppResult<u64> {
     if ids.is_empty() {
@@ -100,6 +173,7 @@ pub fn soft_trash(pool: &Pool, ids: &[i64]) -> AppResult<u64> {
     let now = now_ms();
     let count = pool.write(|c| {
         let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (event_ids, album_ids) = collect_affected_containers(&tx, ids)?;
         let mut n = 0u64;
         for &id in ids {
             let changed = tx.execute(
@@ -108,6 +182,9 @@ pub fn soft_trash(pool: &Pool, ids: &[i64]) -> AppResult<u64> {
                 params![id, now],
             )?;
             n += changed as u64;
+        }
+        if n > 0 {
+            refresh_affected_containers(&tx, &event_ids, &album_ids, now)?;
         }
         tx.commit()?;
         Ok(n)
@@ -123,6 +200,7 @@ pub fn restore(pool: &Pool, ids: &[i64]) -> AppResult<u64> {
     let now = now_ms();
     let count = pool.write(|c| {
         let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (event_ids, album_ids) = collect_affected_containers(&tx, ids)?;
         let mut n = 0u64;
         for &id in ids {
             let changed = tx.execute(
@@ -131,6 +209,9 @@ pub fn restore(pool: &Pool, ids: &[i64]) -> AppResult<u64> {
                 params![id, now],
             )?;
             n += changed as u64;
+        }
+        if n > 0 {
+            refresh_affected_containers(&tx, &event_ids, &album_ids, now)?;
         }
         tx.commit()?;
         Ok(n)
@@ -194,13 +275,17 @@ pub fn purge_media(pool: &Pool, libs: &Libraries, trasher: &dyn Trasher, ids: &[
             }
         }
     }
+    let now = now_ms();
     for batch in gone.chunks(500) {
+        let raw_ids: Vec<i64> = batch.iter().map(|id| id.0).collect();
         pool.write(|c| {
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let (event_ids, album_ids) = collect_affected_containers(&tx, &raw_ids)?;
             for id in batch {
                 tx.execute("DELETE FROM sync_status WHERE media_id = ?1", [id.0])?;
                 media::delete(&tx, *id)?;
             }
+            refresh_affected_containers(&tx, &event_ids, &album_ids, now)?;
             tx.commit()?;
             Ok(())
         })?;

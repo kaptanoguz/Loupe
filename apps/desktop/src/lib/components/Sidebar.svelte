@@ -1,5 +1,6 @@
 <script lang="ts">
   import Archive from "@lucide/svelte/icons/archive";
+  import BrushCleaning from "@lucide/svelte/icons/brush-cleaning";
   import Calendar from "@lucide/svelte/icons/calendar";
   import CommandIcon from "@lucide/svelte/icons/command";
   import Compass from "@lucide/svelte/icons/compass";
@@ -65,6 +66,7 @@
 
   const UTILITIES: { key: ViewKey; name: string; icon: Component }[] = [
     { key: "duplicates", name: t("view.duplicates"), icon: Copy },
+    { key: "cleanup", name: t("view.cleanup"), icon: BrushCleaning },
     { key: "archived", name: t("view.archived"), icon: Archive },
     { key: "trash", name: t("view.trash"), icon: Trash2 },
   ];

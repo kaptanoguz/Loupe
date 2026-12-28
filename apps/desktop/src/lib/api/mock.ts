@@ -18,6 +18,7 @@ import type {
   AlbumDto,
   Chip,
   ChipKind,
+  CleanupGroupDto,
   CloudSettingsDto,
   CloudTargetDto,
   CloudTargetInput,
@@ -56,6 +57,7 @@ import type {
   StatusDto,
   Suggestion,
   SyncState,
+  ThemeGroupDto,
   TileItem,
   TimelineRequest,
   TimelineSlice,
@@ -167,6 +169,11 @@ export class MockBackend implements Backend {
   private faces: MockFace[] = [];
   private events: EventCard[] = [];
   private eventMedia = new Map<number, number[]>();
+  private cleanupIds: { screenshots: number[]; utility_clutter: number[]; low_quality: number[] } = {
+    screenshots: [],
+    utility_clutter: [],
+    low_quality: [],
+  };
   private devices: DeviceDto[] = [];
   private targets: CloudTargetDto[] = [];
   private globalBandwidth: number | null = null;
@@ -259,6 +266,14 @@ export class MockBackend implements Backend {
     ];
     this.seedPeople(r);
     this.seedEvents();
+    if (this.items.length >= 20) {
+      const tail = this.items.slice(-15, -6).map((i) => i.id);
+      this.cleanupIds = {
+        screenshots: tail.slice(0, 3),
+        utility_clutter: tail.slice(3, 6),
+        low_quality: tail.slice(6, 9),
+      };
+    }
     this.devices = [
       {
         id: 1,
@@ -312,16 +327,45 @@ export class MockBackend implements Backend {
     }
   }
 
+  private static readonly MOCK_EVENT_THEMES: readonly (readonly [string, string, number])[] = [
+    ["family", "Aile ve Buluşma", 100],
+    ["birthday", "Doğum Günü", 95],
+    ["school", "Okul ve Mezuniyet", 92],
+    ["anniversary", "Yıldönümü", 90],
+    ["happy_day", "Mutlu Gün", 85],
+    ["vacation", "Tatil", 80],
+    ["camping", "Kamp", 78],
+    ["trip", "Gezi", 75],
+  ];
+
   private seedEvents(): void {
     const per = 40;
     for (let start = 0, id = 1; start + 8 < this.items.length && id <= 60; start += per, id++) {
       const ids = this.items.slice(start, start + 24).map((i) => i.id);
       this.eventMedia.set(id, ids);
-      this.events.push(this.eventCard(id, id % 3 === 0 ? `Kapadokya ${id}` : `Gün ${id}`, false, "auto"));
+      const theme = MockBackend.MOCK_EVENT_THEMES[(id - 1) % MockBackend.MOCK_EVENT_THEMES.length];
+      const category = id % 4 === 0 ? null : (theme?.[0] ?? null);
+      const title =
+        id % 3 === 0
+          ? `${theme?.[1] ?? "Gezi"} · Kapadokya ${id}`
+          : category && theme
+            ? `${theme[1]} · Gün ${id}`
+            : `Gün ${id}`;
+      this.events.push(this.eventCard(id, title, false, "auto", category));
     }
   }
 
-  private eventCard(id: number, title: string, locked: boolean, origin: "auto" | "manual"): EventCard {
+  private refreshEvents(): void {
+    this.events = this.events.map((e) => this.eventCard(e.id, e.title, e.locked, e.origin, e.category));
+  }
+
+  private eventCard(
+    id: number,
+    title: string,
+    locked: boolean,
+    origin: "auto" | "manual",
+    category: string | null = null,
+  ): EventCard {
     const ids = this.eventMedia.get(id) ?? [];
     const media = ids.map((m) => this.items[m - 1]).filter((x): x is TileItem => x !== undefined && !x.trashed && !this.purgedIds.has(x.id));
     const times = media.length > 0 ? media.map((m) => m.takenAtUtc) : [NEWEST];
@@ -339,6 +383,7 @@ export class MockBackend implements Backend {
     return {
       id,
       title,
+      category,
       range,
       startUtc: start * 1000,
       endUtc: end * 1000,
@@ -633,6 +678,7 @@ export class MockBackend implements Backend {
     const live = this.items.filter((i) => !this.purgedIds.has(i.id));
     const active = live.filter((i) => !i.trashed && !i.archived);
     const dups = await this.listDuplicates();
+    const cleanup = await this.listCleanup();
     const places = await this.listPlaces();
     return {
       libraries: this.libraries.map((l) => (l.id === 1 ? { ...l, mediaCount: active.length } : l)),
@@ -640,10 +686,11 @@ export class MockBackend implements Backend {
         { key: "all", count: active.length },
         { key: "favorites", count: active.filter((i) => i.favorite).length },
         { key: "videos", count: active.filter((i) => i.video).length },
-        { key: "events", count: this.events.length },
+        { key: "events", count: this.events.filter((e) => e.count > 0).length },
         { key: "people", count: this.persons.size },
         { key: "places", count: places.length },
         { key: "duplicates", count: dups.length },
+        { key: "cleanup", count: cleanup.reduce((acc, g) => acc + g.count, 0) },
         { key: "archived", count: live.filter((i) => !i.trashed && i.archived).length },
         { key: "trash", count: live.filter((i) => i.trashed).length },
       ],
@@ -709,6 +756,7 @@ export class MockBackend implements Backend {
         n++;
       }
     }
+    if (n > 0) this.refreshEvents();
     return n;
   }
 
@@ -721,6 +769,7 @@ export class MockBackend implements Backend {
         n++;
       }
     }
+    if (n > 0) this.refreshEvents();
     return n;
   }
 
@@ -732,6 +781,7 @@ export class MockBackend implements Backend {
         trashed++;
       }
     }
+    if (trashed > 0) this.refreshEvents();
     return { trashed, loupeTrash: 0, loupeTrashDir: null, failed: [] };
   }
 
@@ -1215,10 +1265,123 @@ export class MockBackend implements Backend {
     }).sort((a, b) => b.count - a.count);
   }
 
+  // ───────────────────────────── yapay zekâ temaları ve temizlik ─────────────────────────────
+
+  async listThemes(): Promise<ThemeGroupDto[]> {
+    const active = this.activeItems();
+    if (active.length === 0) return [];
+    const byTheme = new Map<string, { titleTr: string; priority: number; items: TileItem[] }>();
+    for (const [key, titleTr, priority] of MockBackend.MOCK_EVENT_THEMES) {
+      byTheme.set(key, { titleTr, priority, items: [] });
+    }
+    for (const ev of this.events) {
+      if (!ev.category) continue;
+      const bucket = byTheme.get(ev.category);
+      if (!bucket) continue;
+      for (const id of this.eventMedia.get(ev.id) ?? []) {
+        const it = this.items[id - 1];
+        if (it && !it.trashed && !it.archived && !this.purgedIds.has(it.id)) {
+          bucket.items.push(it);
+        }
+      }
+    }
+    const groups: ThemeGroupDto[] = [];
+    for (const [key, { titleTr, priority, items }] of byTheme.entries()) {
+      const seen = new Set<number>();
+      const unique = items.filter((it) => {
+        if (seen.has(it.id)) return false;
+        seen.add(it.id);
+        return true;
+      });
+      if (unique.length === 0) continue;
+      const cover = unique[0];
+      groups.push({
+        key,
+        titleTr,
+        priority,
+        count: unique.length,
+        coverHash: cover?.hash ?? "",
+        mediaIds: unique.map((it) => it.id),
+      });
+    }
+    return groups.sort((a, b) => b.priority - a.priority || b.count - a.count || a.key.localeCompare(b.key));
+  }
+
+  async listCleanup(): Promise<CleanupGroupDto[]> {
+    const activeById = new Map(this.activeItems().map((it) => [it.id, it]));
+    const pickIds = (ids: number[]): TileItem[] =>
+      ids.map((id) => activeById.get(id)).filter((x): x is TileItem => x !== undefined);
+    const makeGroup = (
+      key: string,
+      titleTr: string,
+      items: TileItem[],
+      prefix: string,
+      reason: string,
+      w: number,
+      h: number,
+      size: number,
+    ): CleanupGroupDto | null => {
+      if (items.length === 0) return null;
+      return {
+        key,
+        titleTr,
+        count: items.length,
+        totalBytes: items.length * size,
+        items: items.map((it, idx) => ({
+          id: it.id,
+          hash: it.hash,
+          fileName: `${prefix}_${idx + 1}.jpg`,
+          sizeBytes: size,
+          width: w,
+          height: h,
+          takenAtUtc: it.takenAtUtc * 1000,
+          reason,
+        })),
+      };
+    };
+    return [
+      makeGroup(
+        "screenshots",
+        "Ekran Görüntüleri",
+        pickIds(this.cleanupIds.screenshots),
+        "Screenshot_2025",
+        "screenshot_name",
+        1080,
+        2400,
+        420_000,
+      ),
+      makeGroup(
+        "utility_clutter",
+        "Belge, Malzeme ve Kayıtlar",
+        pickIds(this.cleanupIds.utility_clutter),
+        "malzeme_kayit",
+        "utility_keyword",
+        3000,
+        2000,
+        1_800_000,
+      ),
+      makeGroup(
+        "low_quality",
+        "Kalitesiz ve Bulanık",
+        pickIds(this.cleanupIds.low_quality),
+        "IMG_bulanik",
+        "low_resolution",
+        320,
+        240,
+        21_000,
+      ),
+    ].filter((g): g is CleanupGroupDto => g !== null);
+  }
+
   // ───────────────────────────── etkinlikler ─────────────────────────────
 
   async listEvents(): Promise<EventCard[]> {
-    return this.events.map((e) => ({ ...e }));
+    return this.events.filter((e) => e.count > 0).map((e) => ({ ...e }));
+  }
+
+  async reclusterEvents(): Promise<EventCard[]> {
+    this.refreshEvents();
+    return this.listEvents();
   }
 
   private event(id: number): EventCard {
@@ -1238,7 +1401,7 @@ export class MockBackend implements Backend {
   async excludeFromEvent(id: number, media: number[]): Promise<EventCard> {
     const e = this.event(id);
     this.eventMedia.set(id, (this.eventMedia.get(id) ?? []).filter((m) => !media.includes(m)));
-    const fresh = this.eventCard(id, e.title, true, e.origin);
+    const fresh = this.eventCard(id, e.title, true, e.origin, e.category);
     Object.assign(e, fresh);
     return { ...e };
   }

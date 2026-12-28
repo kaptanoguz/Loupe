@@ -115,6 +115,7 @@ pub struct AiJobHandler {
     faces: FaceClusterer,
     events: EventDetector,
     ids: Mutex<Option<ModelIds>>,
+    themes: Mutex<Option<crate::themes::ThemeClassifier>>,
 }
 
 impl std::fmt::Debug for AiJobHandler {
@@ -137,6 +138,7 @@ impl AiJobHandler {
             faces: FaceClusterer::default(),
             events: EventDetector::default(),
             ids: Mutex::new(None),
+            themes: Mutex::new(None),
         }
     }
 
@@ -253,8 +255,20 @@ impl AiJobHandler {
         Ok(write_tx(&self.pool, |c| self.faces.cluster_pending(c))?)
     }
 
+    fn theme_classifier(&self) -> Result<crate::themes::ThemeClassifier, AiError> {
+        let mut guard = self.themes.lock().map_err(|_| AiError::Poisoned)?;
+        if let Some(clf) = guard.as_ref() {
+            return Ok(clf.clone());
+        }
+        let clf = crate::themes::ThemeClassifier::build(self.engine.clip_text.as_ref())?;
+        *guard = Some(clf.clone());
+        Ok(clf)
+    }
+
     pub fn cluster_events(&self) -> Result<EventReport, JobError> {
-        Ok(write_tx(&self.pool, |c| self.events.recluster(c))?)
+        // Sınıflandırıcıyı veritabanı kilidi dışında hazırla.
+        let clf = self.theme_classifier().ok();
+        Ok(write_tx(&self.pool, |c| self.events.recluster_with_classifier(c, clf.as_ref()))?)
     }
 }
 

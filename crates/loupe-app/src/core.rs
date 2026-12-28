@@ -607,6 +607,18 @@ impl AppCore {
         immich::duplicates(&self.pool)
     }
 
+    /// Yapay zekâ (CLIP + meta veri) ile oluşturulan otomatik tema ve özel gün grupları.
+    pub fn themes(&self) -> AppResult<Vec<crate::ThemeGroupDto>> {
+        let clf = self.ai.theme_classifier();
+        immich::themes(&self.pool, clf.as_ref())
+    }
+
+    /// "Silmek İsteyebilirsin": ekran görüntüleri, belge/malzeme/boş oda ve kalitesiz kareler.
+    pub fn cleanup(&self) -> AppResult<Vec<crate::CleanupGroupDto>> {
+        let clf = self.ai.theme_classifier();
+        immich::cleanup(&self.pool, clf.as_ref())
+    }
+
     // ───────────────────────────── arama paleti ─────────────────────────────
 
     pub fn search_palette(&self, req: &PaletteRequest) -> AppResult<PaletteResult> {
@@ -733,10 +745,11 @@ impl AppCore {
         moments::create(&self.pool, title, media)
     }
 
-    /// Etkinlik kümelemesini hemen çalıştırır (kilitli etkinliklere dokunmaz).
+    /// Etkinlik kümelemesini yapay zekâ temalandırmasıyla hemen çalıştırır (kilitli etkinliklere dokunmaz).
     pub fn recluster_events(&self) -> AppResult<Vec<EventCard>> {
         let detector = loupe_ai::EventDetector::default();
-        loupe_ai::jobs::write_tx(&self.pool, |c| detector.recluster(c))?;
+        let clf = self.ai.theme_classifier();
+        loupe_ai::jobs::write_tx(&self.pool, |c| detector.recluster_with_classifier(c, clf.as_ref()))?;
         self.ranks.clear();
         moments::list(&self.pool)
     }
@@ -941,7 +954,9 @@ impl AppCore {
                 Ok(u64::try_from(n).unwrap_or(0))
             };
             Ok((
-                q("SELECT count(*) FROM events WHERE media_count > 0")?,
+                q("SELECT count(*) FROM events e
+                    WHERE EXISTS (SELECT 1 FROM event_media em JOIN media_files m ON m.id = em.media_id
+                                   WHERE em.event_id = e.id AND em.source <> 'user_excluded' AND m.soft_deleted_at IS NULL)")?,
                 q("SELECT count(*) FROM persons WHERE is_hidden = 0 AND face_count > 0")?,
                 q("SELECT count(*) FROM (
                      SELECT location_id FROM media_files
@@ -954,6 +969,7 @@ impl AppCore {
             ))
         })?;
         let dup_groups = immich::duplicates(&self.pool).map(|g| g.len() as u64).unwrap_or(0);
+        let cleanup_count: u64 = self.cleanup().map(|gs| gs.iter().map(|g| g.count as u64).sum()).unwrap_or(0);
         Ok(SidebarDto {
             libraries,
             views: vec![
@@ -964,6 +980,7 @@ impl AppCore {
                 ViewCount { key: "people", count: groups.1 },
                 ViewCount { key: "places", count: groups.2 },
                 ViewCount { key: "duplicates", count: dup_groups },
+                ViewCount { key: "cleanup", count: cleanup_count },
                 ViewCount { key: "archived", count: timeline::count(&self.pool, &View::Archived)? },
                 ViewCount { key: "trash", count: timeline::count(&self.pool, &View::Trash)? },
             ],

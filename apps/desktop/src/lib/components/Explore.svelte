@@ -1,17 +1,19 @@
 <script lang="ts">
   import Archive from "@lucide/svelte/icons/archive";
-  import Calendar from "@lucide/svelte/icons/calendar";
+  import BrushCleaning from "@lucide/svelte/icons/brush-cleaning";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Copy from "@lucide/svelte/icons/copy";
   import Film from "@lucide/svelte/icons/film";
   import Heart from "@lucide/svelte/icons/heart";
   import MapPin from "@lucide/svelte/icons/map-pin";
+  import Play from "@lucide/svelte/icons/play";
+  import Sparkles from "@lucide/svelte/icons/sparkles";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { onMount } from "svelte";
 
-  import type { EventCard, MemoryCardDto, PersonCard, PlacePinDto, ViewKey } from "../api/types";
+  import type { EventCard, MemoryCardDto, PersonCard, PlacePinDto, ThemeGroupDto, ViewKey } from "../api/types";
   import { count } from "../format";
-  import { coreText, t } from "../i18n";
+  import { coreText, t, themeLabel, themePriority } from "../i18n";
   import type { Catalog } from "../state/catalog.svelte";
   import FaceThumb from "./FaceThumb.svelte";
   import MemoriesStrip from "./MemoriesStrip.svelte";
@@ -23,6 +25,7 @@
   let { catalog }: Props = $props();
 
   let memories = $state.raw<MemoryCardDto[]>([]);
+  let themes = $state.raw<ThemeGroupDto[]>([]);
   let people = $state.raw<PersonCard[]>([]);
   let places = $state.raw<PlacePinDto[]>([]);
   let events = $state.raw<EventCard[]>([]);
@@ -33,19 +36,39 @@
 
   async function load(): Promise<void> {
     try {
-      const [m, p, pl, ev] = await Promise.all([
+      const [m, th, p, pl, ev] = await Promise.all([
         catalog.backend.listMemories(),
+        catalog.backend.listThemes(),
         catalog.backend.listPeople(),
         catalog.backend.listPlaces(),
         catalog.backend.listEvents(),
       ]);
       memories = m;
+      themes = th;
       people = [...p.named, ...p.unnamed].slice(0, 12);
       places = pl.slice(0, 8);
-      events = ev.slice(0, 8);
+      events = [...ev]
+        .sort((a, b) => themePriority(b.category) - themePriority(a.category) || b.startUtc - a.startUtc)
+        .slice(0, 8);
     } catch (e) {
       catalog.fail(e);
     }
+  }
+
+  function openTheme(group: ThemeGroupDto, autoplay = false): void {
+    const label = themeLabel(group.key, group.titleTr);
+    void catalog
+      .open(
+        { kind: "memory", ids: group.mediaIds },
+        catalog.grouping,
+        {
+          title: label,
+          subtitle: t("status.photos", { n: count(group.count) }),
+        },
+      )
+      .then(() => {
+        if (autoplay && catalog.total > 0) catalog.startSlideshow();
+      });
   }
 
   function openPerson(c: PersonCard): void {
@@ -84,6 +107,7 @@
     { key: "favorites", label: t("view.favorites"), icon: Heart },
     { key: "videos", label: t("view.videos"), icon: Film },
     { key: "duplicates", label: t("view.duplicates"), icon: Copy },
+    { key: "cleanup", label: t("view.cleanup"), icon: BrushCleaning },
     { key: "archived", label: t("view.archived"), icon: Archive },
     { key: "trash", label: t("view.trash"), icon: Trash2 },
   ];
@@ -108,7 +132,68 @@
       {/if}
     </div>
 
-    <!-- 2. Kişiler (Yuvarlak avatarlar) -->
+    <!-- 2. Yapay Zekâ Temaları (Doğum Günü, Kamp, Tatil, Yıldönümü, Gezi, Mutlu Gün vb.) -->
+    <div>
+      <div class="mb-3 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <Sparkles size={15} strokeWidth={1.75} class="text-accent" />
+          <h2 class="text-sm font-semibold text-ink">{t("explore.themes")}</h2>
+          <span class="hidden text-xs text-ink-3 sm:inline">{t("explore.themesHint")}</span>
+        </div>
+        {#if events.length > 0}
+          <button
+            class="btn btn-ghost h-7 px-2 text-xs text-accent"
+            onclick={() => catalog.open({ kind: "events" })}
+          >
+            {t("view.events")}<ChevronRight size={14} strokeWidth={1.75} />
+          </button>
+        {/if}
+      </div>
+      {#if themes.length > 0}
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(188px,1fr))] gap-3">
+          {#each themes as th (th.key)}
+            {@const label = themeLabel(th.key, th.titleTr)}
+            <div class="group relative h-32 overflow-hidden rounded-xl border border-line bg-raised shadow-sm transition-colors hover:border-line-strong">
+              <button
+                class="block h-full w-full text-left"
+                onclick={() => openTheme(th, false)}
+                aria-label={label}
+              >
+                {#if th.coverHash}
+                  <img
+                    src={catalog.backend.thumbUrl("md", th.coverHash)}
+                    alt=""
+                    loading="lazy"
+                    draggable="false"
+                    class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  />
+                {/if}
+                <div class="media-badge absolute inset-x-2 bottom-2 flex items-center gap-1.5 rounded-md px-2.5 py-1.5">
+                  <Sparkles size={12} strokeWidth={2} class="shrink-0 text-accent" />
+                  <span class="min-w-0 flex-1 truncate text-xs font-semibold">{label}</span>
+                  <span class="data text-2xs opacity-80">{count(th.count)}</span>
+                </div>
+              </button>
+              <button
+                class="media-badge absolute top-2 right-2 flex size-7 items-center justify-center rounded-full opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                onclick={(ev) => {
+                  ev.stopPropagation();
+                  openTheme(th, true);
+                }}
+                title={t("mem.play")}
+                aria-label={t("mem.play")}
+              >
+                <Play size={12} strokeWidth={2} />
+              </button>
+            </div>
+          {/each}
+        </div>
+      {:else}
+        <p class="rounded-lg border border-line bg-surface px-4 py-3 text-xs text-ink-3">{t("explore.noThemes")}</p>
+      {/if}
+    </div>
+
+    <!-- 3. Kişiler (Yuvarlak avatarlar) -->
     {#if people.length > 0}
       <div>
         <div class="mb-3 flex items-center justify-between">
@@ -138,7 +223,7 @@
       </div>
     {/if}
 
-    <!-- 3. Yerler -->
+    <!-- 4. Yerler -->
     {#if places.length > 0}
       <div>
         <div class="mb-3 flex items-center justify-between">
@@ -176,7 +261,7 @@
       </div>
     {/if}
 
-    <!-- 4. Son Etkinlikler -->
+    <!-- 5. Son Etkinlikler -->
     {#if events.length > 0}
       <div>
         <div class="mb-3 flex items-center justify-between">
@@ -194,7 +279,7 @@
               class="group flex flex-col overflow-hidden rounded-lg border border-line bg-surface text-left shadow-sm transition-colors hover:border-line-strong"
               onclick={() => openEvent(e)}
             >
-              <div class="aspect-[16/10] w-full overflow-hidden bg-raised">
+              <div class="relative aspect-[16/10] w-full overflow-hidden bg-raised">
                 {#if e.coverHash}
                   <img
                     src={catalog.backend.thumbUrl("md", e.coverHash)}
@@ -203,6 +288,12 @@
                     draggable="false"
                     class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
+                {/if}
+                {#if e.category}
+                  <span class="media-badge absolute top-2 left-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-medium">
+                    <Sparkles size={10} strokeWidth={2} class="text-accent" />
+                    {themeLabel(e.category)}
+                  </span>
                 {/if}
               </div>
               <div class="flex flex-col gap-0.5 p-2.5">
@@ -219,7 +310,7 @@
       </div>
     {/if}
 
-    <!-- 5. Hızlı Kategoriler -->
+    <!-- 6. Hızlı Kategoriler -->
     <div>
       <h2 class="mb-3 text-sm font-semibold text-ink">{t("explore.categories")}</h2>
       <div class="flex flex-wrap gap-2.5">

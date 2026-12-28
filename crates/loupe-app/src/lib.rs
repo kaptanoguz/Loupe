@@ -40,7 +40,9 @@ pub use culling::{MediaPatchRequest, MediaPatchResult};
 pub use edit::{EditStateDto, ExportDto, ExternalEditorDto};
 pub use error::{AppError, AppResult};
 pub use geodata::{GeoDataDto, GeoJobDto};
-pub use immich::{DuplicateGroupDto, DuplicateItemDto, MemoryCardDto, PlacePinDto};
+pub use immich::{
+    CleanupGroupDto, CleanupItemDto, DuplicateGroupDto, DuplicateItemDto, MemoryCardDto, PlacePinDto, ThemeGroupDto,
+};
 pub use import::{ImportRequest, ImportSessionDto};
 pub use inspector::{InspectorDetail, InspectorPersonDto};
 pub use library::{LibraryDto, LibraryPatch};

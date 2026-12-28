@@ -245,6 +245,27 @@ describe("Etkinlikler", () => {
     await waitFor(() => expect(exclude).toHaveBeenCalled());
     await waitFor(() => expect(Number(header.querySelector(".data")?.textContent)).toBe(before - 1));
   });
+
+  it("yapay zekâ kategori süzgeci ve yeniden gruplama düğmesi çalışır", async () => {
+    const { container, backend } = setup();
+    await ready(container);
+    await fireEvent.click(within(screen.getByRole("navigation", { name: "Kenar çubuğu" })).getByText("Etkinlikler"));
+    const page = screen.getByRole("region", { name: "Etkinlikler" });
+    await waitFor(() => expect(page.querySelectorAll("ul > li").length).toBeGreaterThan(1));
+    const totalBefore = page.querySelectorAll("ul > li").length;
+
+    const filterBtn = await within(page).findByRole("button", { name: /^Doğum Günü · \d+$/ });
+    await fireEvent.click(filterBtn);
+    await waitFor(() => {
+      const filtered = page.querySelectorAll("ul > li").length;
+      expect(filtered).toBeGreaterThan(0);
+      expect(filtered).toBeLessThan(totalBefore);
+    });
+
+    const regroupSpy = vi.spyOn(backend, "reclusterEvents");
+    await fireEvent.click(within(page).getByRole("button", { name: "Yapay Zekâ ile Grupla" }));
+    await waitFor(() => expect(regroupSpy).toHaveBeenCalled());
+  });
 });
 
 describe("Ayarlar ve Telefon (Android & iPhone)", () => {

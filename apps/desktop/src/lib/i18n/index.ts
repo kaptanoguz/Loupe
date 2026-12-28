@@ -85,10 +85,81 @@ const CORE_TITLES: Record<string, string> = {
 };
 const DATE_WORDS = new RegExp(`(?<![\\p{L}])(${[...TR_MONTHS, ...TR_DAYS].join("|")})(?![\\p{L}])`, "gu");
 
+const CORE_THEMES_TR_EN: Record<string, string> = {
+  "Aile ve Buluşma": "Family & Gathering",
+  "Doğum Günü": "Birthday",
+  "Okul ve Mezuniyet": "School & Graduation",
+  Yıldönümü: "Anniversary",
+  "Düğün ve Kutlama": "Wedding & Celebration",
+  "Mutlu Gün": "Happy Day",
+  Tatil: "Vacation",
+  Kamp: "Camping",
+  Gezi: "Trip",
+  "Deniz ve Plaj": "Beach & Sea",
+  "Doğa ve Yürüyüş": "Nature & Hiking",
+  "Gün Batımı": "Sunset",
+  "Yemek ve Sofra": "Food & Dining",
+  "Evcil Hayvanlar": "Pets",
+  "Konser ve Etkinlik": "Concert & Nightlife",
+  "Spor ve Aktivite": "Sports & Activity",
+  "Kış ve Kar": "Winter & Snow",
+};
+
+const THEME_KEYS: Record<string, Key> = {
+  family: "theme.family",
+  birthday: "theme.birthday",
+  school: "theme.school",
+  anniversary: "theme.anniversary",
+  wedding: "theme.wedding",
+  happy_day: "theme.happy_day",
+  vacation: "theme.vacation",
+  camping: "theme.camping",
+  trip: "theme.trip",
+  beach: "theme.beach",
+  nature: "theme.nature",
+  sunset: "theme.sunset",
+  dining: "theme.dining",
+  pets: "theme.pets",
+  concert: "theme.concert",
+  sports: "theme.sports",
+  winter: "theme.winter",
+};
+
+const THEME_PRIORITY: Record<string, number> = {
+  family: 100,
+  birthday: 95,
+  school: 92,
+  anniversary: 90,
+  wedding: 88,
+  happy_day: 85,
+  vacation: 80,
+  camping: 78,
+  trip: 75,
+  beach: 70,
+  nature: 68,
+  sunset: 60,
+  dining: 55,
+  pets: 52,
+  concert: 50,
+  sports: 48,
+  winter: 45,
+};
+
+/** Tema anahtarının (`family`, `birthday`, `school`, vb.) gösterim önceliği. */
+export function themePriority(key: string | null | undefined): number {
+  return key ? (THEME_PRIORITY[key] ?? 0) : 0;
+}
+
+/** Tema anahtarının (`birthday`, `camping`, vb.) seçili dildeki adı. */
+export function themeLabel(key: string, fallback?: string): string {
+  const k = THEME_KEYS[key];
+  return k ? t(k) : (fallback ?? key);
+}
+
 /**
- * Çekirdeğin Türkçe ürettiği tarih ve bölüm metinleri (`24 Ekim 2026`, `Cumartesi`,
- * `3 yıldız`, `Ada göre`) İngilizce arayüzde çevrilir; kullanıcının verdiği adlar
- * (kişi, albüm, yer) bu kalıplara uymaz ve olduğu gibi kalır.
+ * Çekirdeğin Türkçe ürettiği tarih, tema ve bölüm metinleri (`24 Ekim 2026`,
+ * `Doğum Günü · Ekim 2026`, `Cumartesi`, `3 yıldız`, `Ada göre`) İngilizce
+ * arayüzde çevrilir; kullanıcının verdiği adlar (kişi, albüm, yer) olduğu gibi kalır.
  */
 export function coreText<T extends string | null | undefined>(s: T): T {
   if (current === "tr" || !s) return s;
@@ -96,7 +167,18 @@ export function coreText<T extends string | null | undefined>(s: T): T {
   if (fixed) return fixed as T;
   const stars = /^(\d) yıldız$/.exec(s);
   if (stars) return (stars[1] === "1" ? "1 star" : `${stars[1]} stars`) as T;
-  return s.replace(DATE_WORDS, (w) => {
+  let out: string = s;
+  for (const [trTitle, enTitle] of Object.entries(CORE_THEMES_TR_EN)) {
+    if (out === trTitle) {
+      out = enTitle;
+      break;
+    }
+    if (out.startsWith(`${trTitle} · `)) {
+      out = `${enTitle}${out.slice(trTitle.length)}`;
+      break;
+    }
+  }
+  return out.replace(DATE_WORDS, (w) => {
     const m = TR_MONTHS.indexOf(w);
     return m >= 0 ? (EN_MONTHS[m] ?? w) : (EN_DAYS[TR_DAYS.indexOf(w)] ?? w);
   }) as T;

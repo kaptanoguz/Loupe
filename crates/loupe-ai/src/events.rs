@@ -130,6 +130,7 @@ pub fn date_title(start: (i64, u32), end: (i64, u32)) -> String {
 #[derive(Debug, Clone, PartialEq)]
 struct Summary {
     title: String,
+    category: Option<String>,
     start: i64,
     end: i64,
     location: Option<i64>,
@@ -185,7 +186,12 @@ impl EventDetector {
         groups
     }
 
-    fn summarize(&self, g: &[Item], places: &HashMap<i64, Place>) -> Option<Summary> {
+    fn summarize(
+        &self,
+        g: &[Item],
+        places: &HashMap<i64, Place>,
+        theme: Option<&'static crate::themes::ThemeDef>,
+    ) -> Option<Summary> {
         let (first, last) = (*g.first()?, *g.last()?);
         let date = date_title(local_year_month(first.utc, first.tz_min), local_year_month(last.utc, last.tz_min));
 
@@ -220,10 +226,13 @@ impl EventDetector {
             };
             top.or_else(|| common(|p| p.admin1.as_deref())).or_else(|| common(|p| Some(p.country.as_str())))
         });
-        let title = match place_name.flatten() {
-            Some(p) => format!("{date} · {p}"),
-            None => date,
+        let title = match (theme, place_name.flatten()) {
+            (Some(t), Some(p)) => format!("{} · {} · {}", t.title_tr, p, date),
+            (Some(t), None) => format!("{} · {}", t.title_tr, date),
+            (None, Some(p)) => format!("{date} · {p}"),
+            (None, None) => date,
         };
+        let category = theme.map(|t| t.key.to_owned());
 
         let pts: Vec<(f64, f64)> = g.iter().filter_map(|it| it.gps).collect();
         #[allow(clippy::cast_precision_loss)]
@@ -233,11 +242,93 @@ impl EventDetector {
         });
         let radius_km = centroid.map(|c| pts.iter().map(|&p| haversine_km(c, p)).fold(0.0, f64::max));
         let cover = g.get(g.len() / 2).map_or(first.id, |it| it.id);
-        Some(Summary { title, start: first.utc, end: last.utc, location, centroid, radius_km, cover })
+        Some(Summary { title, category, start: first.utc, end: last.utc, location, centroid, radius_km, cover })
     }
 
-    /// Korumasız otomatik etkinlikleri yeniden üretir. Tek transaction içinde çağrılmalı.
+    fn pick_best_cover(conn: &Connection, media_ids: &[i64], fallback: i64) -> Result<i64, AiError> {
+        struct CoverRow {
+            ft: String,
+            fname: String,
+            rel: String,
+            desc: String,
+            w: Option<i64>,
+            h: Option<i64>,
+            sz: i64,
+            fav: bool,
+            rating: i64,
+            exif: bool,
+            face: bool,
+        }
+        let mut best_id = fallback;
+        let mut best_key: Option<(bool, bool, i64, bool, bool, u64)> = None;
+        let mut stmt = conn.prepare_cached(
+            "SELECT m.file_type, m.original_filename, m.rel_path, m.description,
+                    m.width, m.height, m.size_bytes, m.is_favorite, m.rating,
+                    (m.camera_make IS NOT NULL OR m.camera_model IS NOT NULL),
+                    EXISTS(SELECT 1 FROM faces f WHERE f.media_id = m.id AND f.is_rejected = 0)
+               FROM media_files m
+              WHERE m.id = ?1 AND m.soft_deleted_at IS NULL",
+        )?;
+        for &id in media_ids {
+            let row: Option<CoverRow> = stmt
+                .query_row([id], |r| {
+                    Ok(CoverRow {
+                        ft: r.get(0)?,
+                        fname: r.get(1)?,
+                        rel: r.get(2)?,
+                        desc: r.get(3)?,
+                        w: r.get(4)?,
+                        h: r.get(5)?,
+                        sz: r.get(6)?,
+                        fav: r.get(7)?,
+                        rating: r.get(8)?,
+                        exif: r.get(9)?,
+                        face: r.get(10)?,
+                    })
+                })
+                .ok();
+            let Some(r) = row else { continue };
+            let width = r.w.and_then(|v| u32::try_from(v).ok());
+            let height = r.h.and_then(|v| u32::try_from(v).ok());
+            let size_u64 = u64::try_from(r.sz).unwrap_or(0);
+            let clean = crate::themes::is_clean_cover_metadata(
+                &r.ft, &r.fname, &r.rel, &r.desc, width, height, size_u64, r.exif, r.face,
+            );
+            let pixels = u64::from(width.unwrap_or(0)) * u64::from(height.unwrap_or(0));
+            let key = (clean, r.fav, r.rating, r.face, r.exif, pixels);
+            if best_key.is_none_or(|cur| key > cur) {
+                best_key = Some(key);
+                best_id = id;
+            }
+        }
+        Ok(best_id)
+    }
+
+    /// Korumasız otomatik etkinlikleri yeniden üretir (CLIP olmadan yalnızca zaman/konum + meta veri).
+    /// Tek transaction içinde çağrılmalı.
     pub fn recluster(&self, conn: &Connection) -> Result<EventReport, AiError> {
+        self.recluster_with_classifier(conn, None)
+    }
+
+    /// Korumasız otomatik etkinlikleri CLIP metin kodlayıcısı ile yeniden üretir ve temalandırır.
+    pub fn recluster_with_clip(
+        &self,
+        conn: &Connection,
+        clip_text: Option<&dyn crate::engine::ClipTextEncoder>,
+    ) -> Result<EventReport, AiError> {
+        let classifier = match clip_text {
+            Some(enc) => Some(crate::themes::ThemeClassifier::build(enc)?),
+            None => None,
+        };
+        self.recluster_with_classifier(conn, classifier.as_ref())
+    }
+
+    /// Önceden hazırlanmış [`crate::themes::ThemeClassifier`] ile etkinlikleri yeniden üretir.
+    pub fn recluster_with_classifier(
+        &self,
+        conn: &Connection,
+        classifier: Option<&crate::themes::ThemeClassifier>,
+    ) -> Result<EventReport, AiError> {
         let mut report = EventReport::default();
         let pf = protected_filter();
 
@@ -332,8 +423,11 @@ impl EventDetector {
         }
 
         for (gi, g) in groups.iter().enumerate() {
-            let Some(s) = self.summarize(g, &places) else { continue };
-            let ids: HashSet<i64> = g.iter().map(|it| it.id).collect();
+            let group_ids: Vec<i64> = g.iter().map(|it| it.id).collect();
+            let theme = crate::themes::classify_event_media(conn, &group_ids, classifier)?;
+            let Some(mut s) = self.summarize(g, &places, theme) else { continue };
+            s.cover = Self::pick_best_cover(conn, &group_ids, s.cover)?;
+            let ids: HashSet<i64> = group_ids.into_iter().collect();
             report.media_in_events += ids.len();
             let (lat, lon) = s.centroid.unzip();
             if let Some(&e) = matched_group.get(&gi) {
@@ -341,13 +435,13 @@ impl EventDetector {
                 let changed_media = current != ids;
                 let row_changed: bool = conn
                     .prepare_cached(
-                        "SELECT NOT (title = ?2 AND start_utc = ?3 AND end_utc = ?4 AND location_id IS ?5
-                                     AND centroid_lat IS ?6 AND centroid_lon IS ?7 AND radius_km IS ?8
-                                     AND cover_media_id IS ?9)
+                        "SELECT NOT (title = ?2 AND category IS ?3 AND start_utc = ?4 AND end_utc = ?5
+                                     AND location_id IS ?6 AND centroid_lat IS ?7 AND centroid_lon IS ?8
+                                     AND radius_km IS ?9 AND cover_media_id IS ?10)
                            FROM events WHERE id = ?1",
                     )?
                     .query_row(
-                        params![e, s.title, s.start, s.end, s.location, lat, lon, s.radius_km, s.cover],
+                        params![e, s.title, s.category, s.start, s.end, s.location, lat, lon, s.radius_km, s.cover],
                         |r| r.get(0),
                     )?;
                 if !changed_media && !row_changed {
@@ -367,14 +461,15 @@ impl EventDetector {
                     .execute(params![e, m])?;
                 }
                 conn.prepare_cached(
-                    "UPDATE events SET title = ?2, start_utc = ?3, end_utc = ?4, location_id = ?5,
-                            centroid_lat = ?6, centroid_lon = ?7, radius_km = ?8, cover_media_id = ?9,
-                            cluster_params = ?10, updated_at = ?11
+                    "UPDATE events SET title = ?2, category = ?3, start_utc = ?4, end_utc = ?5, location_id = ?6,
+                            centroid_lat = ?7, centroid_lon = ?8, radius_km = ?9, cover_media_id = ?10,
+                            cluster_params = ?11, updated_at = ?12
                       WHERE id = ?1",
                 )?
                 .execute(params![
                     e,
                     s.title,
+                    s.category,
                     s.start,
                     s.end,
                     s.location,
@@ -389,12 +484,25 @@ impl EventDetector {
             } else {
                 let e: i64 = conn
                     .prepare_cached(
-                        "INSERT INTO events (title, start_utc, end_utc, location_id, centroid_lat, centroid_lon,
-                                             radius_km, cover_media_id, cluster_params, created_at, updated_at)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10) RETURNING id",
+                        "INSERT INTO events (title, category, start_utc, end_utc, location_id, centroid_lat,
+                                             centroid_lon, radius_km, cover_media_id, cluster_params, created_at,
+                                             updated_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11) RETURNING id",
                     )?
                     .query_row(
-                        params![s.title, s.start, s.end, s.location, lat, lon, s.radius_km, s.cover, params_json, now],
+                        params![
+                            s.title,
+                            s.category,
+                            s.start,
+                            s.end,
+                            s.location,
+                            lat,
+                            lon,
+                            s.radius_km,
+                            s.cover,
+                            params_json,
+                            now
+                        ],
                         |r| r.get(0),
                     )?;
                 for m in &ids {
@@ -406,6 +514,22 @@ impl EventDetector {
                     .execute(params![e, m])?;
                 }
                 report.created += 1;
+            }
+        }
+
+        // Korumalı etkinliklerden kategorisi boş olanlara yalnızca category etiketi önerilebilir (başlığa dokunmadan).
+        for eid in protected {
+            let has_cat: Option<String> = conn
+                .prepare_cached("SELECT category FROM events WHERE id = ?1")?
+                .query_row([eid], |r| r.get(0))
+                .optional()?
+                .flatten();
+            if has_cat.is_none() {
+                let mids: Vec<i64> = event_media(conn, EventId(eid))?.into_iter().map(|m| m.0).collect();
+                if let Some(theme) = crate::themes::classify_event_media(conn, &mids, classifier)? {
+                    conn.prepare_cached("UPDATE events SET category = ?2, updated_at = ?3 WHERE id = ?1")?
+                        .execute(params![eid, theme.key, now])?;
+                }
             }
         }
         Ok(report)
@@ -487,14 +611,26 @@ pub fn create_manual(conn: &Connection, title: &str, media: &[MediaId]) -> Resul
     Ok(e)
 }
 
-/// Başlangıç/bitişi etkinlikte kalan fotoğraflara göre yeniden hesaplar (başlığa dokunmaz).
-fn refresh_bounds(conn: &Connection, e: EventId) -> Result<(), AiError> {
+/// Başlangıç/bitişi, kapak fotoğrafını ve aktif sayaç değerini etkinlikte kalan
+/// (çıkarılmamış ve çöpte olmayan) fotoğraflara göre günceller (başlığa dokunmaz).
+pub fn refresh_bounds(conn: &Connection, e: EventId) -> Result<(), AiError> {
     conn.prepare_cached(
         "UPDATE events SET
             start_utc = COALESCE((SELECT min(m.taken_at_utc) FROM event_media em JOIN media_files m ON m.id = em.media_id
-                                   WHERE em.event_id = ?1 AND em.source <> 'user_excluded'), start_utc),
+                                   WHERE em.event_id = ?1 AND em.source <> 'user_excluded' AND m.soft_deleted_at IS NULL), start_utc),
             end_utc   = COALESCE((SELECT max(m.taken_at_utc) FROM event_media em JOIN media_files m ON m.id = em.media_id
-                                   WHERE em.event_id = ?1 AND em.source <> 'user_excluded'), end_utc),
+                                   WHERE em.event_id = ?1 AND em.source <> 'user_excluded' AND m.soft_deleted_at IS NULL), end_utc),
+            cover_media_id = COALESCE(
+                (SELECT emc.media_id FROM event_media emc JOIN media_files mc ON mc.id = emc.media_id
+                  WHERE emc.event_id = ?1 AND emc.media_id = events.cover_media_id
+                    AND emc.source <> 'user_excluded' AND mc.soft_deleted_at IS NULL
+                  LIMIT 1),
+                (SELECT em.media_id FROM event_media em JOIN media_files m ON m.id = em.media_id
+                  WHERE em.event_id = ?1 AND em.source <> 'user_excluded' AND m.soft_deleted_at IS NULL
+                  ORDER BY m.rating DESC, m.is_favorite DESC, m.taken_at_utc, m.id LIMIT 1)
+            ),
+            media_count = (SELECT count(*) FROM event_media em JOIN media_files m ON m.id = em.media_id
+                            WHERE em.event_id = ?1 AND em.source <> 'user_excluded' AND m.soft_deleted_at IS NULL),
             updated_at = ?2
           WHERE id = ?1",
     )?
@@ -502,12 +638,13 @@ fn refresh_bounds(conn: &Connection, e: EventId) -> Result<(), AiError> {
     Ok(())
 }
 
-/// Bir etkinliğin (çıkarılmamış) fotoğrafları, çekim sırasıyla.
+/// Bir etkinliğin (çıkarılmamış ve çöpte olmayan) fotoğrafları, çekim sırasıyla.
 pub fn event_media(conn: &Connection, e: EventId) -> Result<Vec<MediaId>, AiError> {
     Ok(conn
         .prepare_cached(
             "SELECT em.media_id FROM event_media em JOIN media_files m ON m.id = em.media_id
-              WHERE em.event_id = ?1 AND em.source <> 'user_excluded' ORDER BY m.taken_at_utc, m.id",
+              WHERE em.event_id = ?1 AND em.source <> 'user_excluded' AND m.soft_deleted_at IS NULL
+              ORDER BY m.taken_at_utc, m.id",
         )?
         .query_map([e.0], |r| Ok(MediaId(r.get(0)?)))?
         .collect::<Result<_, _>>()?)

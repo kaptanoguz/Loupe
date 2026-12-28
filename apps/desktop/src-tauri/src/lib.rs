@@ -12,12 +12,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use loupe_app::{
-    AiStatusDto, AppConfig, AppCore, AppError, AppResult, AutoTone, CloudSettingsDto, CloudTargetInput,
-    CloudTargetStatusDto, DeviceDto, DuplicateGroupDto, EditRecipe, EditStateDto, EncryptionDto, EventCard, ExportDto,
-    ExternalEditorDto, FaceRef, GeoDataDto, ImportRequest, ImportSessionDto, InspectorDetail, LibraryDto,
-    MediaPatchRequest, MediaPatchResult, MemoryCardDto, ModelsDto, PairingQrDto, PaletteRequest, PaletteResult,
-    PeopleDto, PhoneDto, PlacePin, PlacePinDto, RecoveryDraftDto, SidebarDto, SmartAlbumDto, StatusDto,
-    TimelineRequest, TimelineSlice, VerifyRunDto,
+    AiStatusDto, AppConfig, AppCore, AppError, AppResult, AutoTone, CleanupGroupDto, CloudSettingsDto,
+    CloudTargetInput, CloudTargetStatusDto, DeviceDto, DuplicateGroupDto, EditRecipe, EditStateDto, EncryptionDto,
+    EventCard, ExportDto, ExternalEditorDto, FaceRef, GeoDataDto, ImportRequest, ImportSessionDto, InspectorDetail,
+    LibraryDto, MediaPatchRequest, MediaPatchResult, MemoryCardDto, ModelsDto, PairingQrDto, PaletteRequest,
+    PaletteResult, PeopleDto, PhoneDto, PlacePin, PlacePinDto, RecoveryDraftDto, SidebarDto, SmartAlbumDto, StatusDto,
+    ThemeGroupDto, TimelineRequest, TimelineSlice, VerifyRunDto,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, Runtime, State};
@@ -305,6 +305,16 @@ async fn list_duplicates(state: State<'_, Desktop>) -> Cmd<Vec<DuplicateGroupDto
 }
 
 #[tauri::command]
+async fn list_themes(state: State<'_, Desktop>) -> Cmd<Vec<ThemeGroupDto>> {
+    blocking(&state, |c| c.themes()).await
+}
+
+#[tauri::command]
+async fn list_cleanup(state: State<'_, Desktop>) -> Cmd<Vec<CleanupGroupDto>> {
+    blocking(&state, |c| c.cleanup()).await
+}
+
+#[tauri::command]
 async fn get_sidebar(state: State<'_, Desktop>) -> Cmd<SidebarDto> {
     blocking(&state, |c| c.sidebar()).await
 }
@@ -438,6 +448,11 @@ async fn place_pins(state: State<'_, Desktop>) -> Cmd<Vec<PlacePin>> {
 #[tauri::command]
 async fn list_events(state: State<'_, Desktop>) -> Cmd<Vec<EventCard>> {
     blocking(&state, |c| c.events()).await
+}
+
+#[tauri::command]
+async fn recluster_events(state: State<'_, Desktop>) -> Cmd<Vec<EventCard>> {
+    blocking(&state, |c| c.recluster_events()).await
 }
 
 #[tauri::command]
@@ -677,6 +692,8 @@ pub fn wire<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             list_memories,
             list_places,
             list_duplicates,
+            list_themes,
+            list_cleanup,
             get_sidebar,
             get_status,
             search_palette,
@@ -700,6 +717,7 @@ pub fn wire<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             ignore_cluster,
             place_pins,
             list_events,
+            recluster_events,
             rename_event,
             exclude_from_event,
             set_event_locked,

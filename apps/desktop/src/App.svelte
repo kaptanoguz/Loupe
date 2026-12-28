@@ -5,6 +5,7 @@
   import { type Backend, createBackend } from "./lib/api/backend";
   import type { ImportRequest, ImportSessionDto, PhoneDto } from "./lib/api/types";
   import AlbumPicker from "./lib/components/AlbumPicker.svelte";
+  import Cleanup from "./lib/components/Cleanup.svelte";
   import ContextMenu from "./lib/components/ContextMenu.svelte";
   import Duplicates from "./lib/components/Duplicates.svelte";
   import Editor from "./lib/components/Editor.svelte";
@@ -308,6 +309,8 @@
         <Events {catalog} />
       {:else if catalog.view.kind === "duplicates"}
         <Duplicates {catalog} />
+      {:else if catalog.view.kind === "cleanup"}
+        <Cleanup {catalog} />
       {:else}
         <div class="flex min-w-0 flex-1 flex-col">
           <ViewHeader {catalog} />

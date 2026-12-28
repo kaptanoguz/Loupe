@@ -604,3 +604,131 @@ fn ai_jobs_regenerate_a_missing_thumbnail_instead_of_dying() {
     assert_eq!(count("SELECT count(*) FROM thumbnails WHERE size_class = 'md'"), 1);
     assert_eq!(count("SELECT count(*) FROM faces"), 1);
 }
+
+#[test]
+fn named_person_absorbs_matching_unnamed_clusters_and_new_faces_while_respecting_detached() {
+    let e = env();
+    let engine = AiEngine::from(DeterministicMockEngine::default());
+    let ids = e.pool.write(|c| Ok(engine.register(c))).unwrap().unwrap();
+    let media = e.add_media(&(0..6).map(|i| (format!("2026/FACE_{i}.JPG"), T0 + i * HOUR)).collect::<Vec<_>>());
+    let strict = FaceClusterer::new(loupe_ai::ClusterConfig { threshold: 0.96, ..Default::default() });
+    let fc = FaceClusterer::default();
+
+    let embed_for = |inner: [u8; 3], pos: (u32, u32)| {
+        let img = scene(320, 240, [110, 110, 110], &[(inner, pos)], 64);
+        let det = engine.detector.detect(&img).unwrap();
+        let emb = engine.embedder.embed(&img, &det[0]).unwrap();
+        (det[0].clone(), emb)
+    };
+
+    // Yüksek eşikle Ayşe'nin iki fotoğrafı ayrı isimsiz kümelere düşer; Mehmet ayrı kümede.
+    let f0 = write_tx(&e.pool, |c| {
+        let f = strict.insert_faces(c, media[0], &[embed_for(AYSE, (20, 40))], ids.detector, ids.embedder)?;
+        strict.assign(c, f[0]).map(|a| (f[0], a.cluster().unwrap()))
+    })
+    .unwrap();
+    let f1 = write_tx(&e.pool, |c| {
+        let f = strict.insert_faces(c, media[1], &[embed_for(AYSE, (140, 80))], ids.detector, ids.embedder)?;
+        strict.assign(c, f[0]).map(|a| (f[0], a.cluster().unwrap()))
+    })
+    .unwrap();
+    let f_mehmet = write_tx(&e.pool, |c| {
+        let f = strict.insert_faces(c, media[2], &[embed_for(MEHMET, (40, 40))], ids.detector, ids.embedder)?;
+        strict.assign(c, f[0]).map(|a| (f[0], a.cluster().unwrap()))
+    })
+    .unwrap();
+    // Bir de kullanıcının elle ayırdığı (is_confirmed = 1) yüz olsun.
+    let f_detached = write_tx(&e.pool, |c| {
+        let f = strict.insert_faces(c, media[3], &[embed_for(AYSE, (80, 120))], ids.detector, ids.embedder)?;
+        let solo = fc.detach_face(c, f[0])?;
+        Ok((f[0], solo))
+    })
+    .unwrap();
+
+    assert_ne!(f0.1, f1.1, "başlangıçta Ayşe iki ayrı isimsiz kümede olmalı");
+
+    // Kullanıcı ilk kümeye "Ayşe" adını verince, eşleşen diğer onaysız küme otomatik Ayşe'ye eklenir.
+    let ayse = write_tx(&e.pool, |c| fc.name_cluster(c, f0.1, "Ayşe")).unwrap();
+    assert_eq!(e.pool.read(|c| Ok(fc.cluster_of(c, f1.0))).unwrap().unwrap(), Some(f0.1));
+    assert_eq!(e.pool.read(|c| Ok(fc.cluster_of(c, f_mehmet.0))).unwrap().unwrap(), Some(f_mehmet.1));
+    assert_eq!(
+        e.pool.read(|c| Ok(fc.cluster_of(c, f_detached.0))).unwrap().unwrap(),
+        Some(f_detached.1),
+        "kullanıcının ayırdığı yüz geri çekilmemeli"
+    );
+
+    // Yeni taranan Ayşe fotoğrafı da doğrudan Ayşe kişisine atanır.
+    let f_new = write_tx(&e.pool, |c| {
+        let f = fc.insert_faces(c, media[4], &[embed_for(AYSE, (200, 60))], ids.detector, ids.embedder)?;
+        fc.assign(c, f[0]).map(|a| (f[0], a))
+    })
+    .unwrap();
+    assert_eq!(f_new.1, Assignment::Joined(f0.1));
+
+    let ayse_count: i64 = e
+        .pool
+        .read(|c| Ok(c.query_row("SELECT face_count FROM persons WHERE id = ?1", [ayse.0], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(ayse_count, 3);
+}
+
+#[test]
+fn events_and_library_themes_classify_occasions_with_clip_and_keywords() {
+    let e = env();
+    let clip_enc = MockClip::default();
+    let clf = loupe_ai::ThemeClassifier::build(&clip_enc).unwrap();
+
+    // 1. Etkinlik: doğum günü (açıklama/dosya adı sinyali)
+    let bday_ids = e.add_media(&[
+        ("2026/dogum_gunu_01.jpg".into(), T0),
+        ("2026/dogum_gunu_02.jpg".into(), T0 + 10 * 60_000),
+        ("2026/dogum_gunu_03.jpg".into(), T0 + 20 * 60_000),
+    ]);
+    // 2. Etkinlik: gün batımı (CLIP görsel vektör sinyali, 3 gün sonra)
+    let sunset_ids = e.add_media(&[
+        ("2026/IMG_1001.jpg".into(), T0 + 3 * DAY),
+        ("2026/IMG_1002.jpg".into(), T0 + 3 * DAY + 10 * 60_000),
+        ("2026/IMG_1003.jpg".into(), T0 + 3 * DAY + 20 * 60_000),
+    ]);
+    let sunset_vec =
+        loupe_ai::ClipImageEncoder::encode_image(&clip_enc, &RgbImage::from_pixel(64, 64, Rgb([240, 140, 40])))
+            .unwrap();
+    write_tx(&e.pool, |c| {
+        for &m in &sunset_ids {
+            clip::upsert(c, m, &sunset_vec)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+
+    let det = EventDetector::default();
+    write_tx(&e.pool, |c| det.recluster_with_classifier(c, Some(&clf))).unwrap();
+
+    let rows: Vec<(String, Option<String>)> = e
+        .pool
+        .read(|c| {
+            Ok(c.prepare("SELECT title, category FROM events ORDER BY start_utc")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<_, _>>()?)
+        })
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].1.as_deref(), Some("birthday"));
+    assert!(rows[0].0.starts_with("Doğum Günü · "), "{}", rows[0].0);
+    assert_eq!(rows[1].1.as_deref(), Some("sunset"));
+    assert!(rows[1].0.starts_with("Gün Batımı · "), "{}", rows[1].0);
+
+    // Kütüphane tema grupları Keşfet için her iki temayı da döndürmeli; silinen fotoğraf dahil edilmemeli.
+    e.pool
+        .write(|c| {
+            c.execute("UPDATE media_files SET soft_deleted_at = 1 WHERE id = ?1", [bday_ids[0].0])?;
+            Ok(())
+        })
+        .unwrap();
+    let groups = e.pool.read(|c| Ok(loupe_ai::themes::group_library_themes(c, Some(&clf)))).unwrap().unwrap();
+    let bday_group = groups.iter().find(|g| g.key == "birthday").expect("birthday theme");
+    assert_eq!(bday_group.count, 2);
+    assert!(!bday_group.media_ids.contains(&bday_ids[0].0));
+    let sunset_group = groups.iter().find(|g| g.key == "sunset").expect("sunset theme");
+    assert_eq!(sunset_group.count, 3);
+}

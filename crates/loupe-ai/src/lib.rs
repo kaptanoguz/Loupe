@@ -31,6 +31,7 @@ pub mod model;
 pub mod models;
 #[cfg(feature = "ort")]
 pub mod onnx;
+pub mod themes;
 
 pub use embedding::Embedding;
 pub use engine::{BBox, ClipImageEncoder, ClipTextEncoder, DetectedFace, FaceDetector, FaceEmbedder};
@@ -41,3 +42,4 @@ pub use jobs::{AiEngine, AiJobHandler};
 pub use lifecycle::{IdleReaper, ManagedModel, Unloadable};
 pub use mock::DeterministicMockEngine;
 pub use model::{ModelId, ModelInfo, ModelTask};
+pub use themes::{CleanupGroup, CleanupItem, ThemeClassifier, ThemeDef, ThemeGroup};

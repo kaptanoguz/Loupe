@@ -102,6 +102,7 @@ pub struct AiRuntime {
     pub engine: Option<AiEngine>,
     /// Kurulum hatası (ör. ONNX Runtime bulunamadı): mod `off` gibi davranır.
     pub error: Option<String>,
+    themes: std::sync::Mutex<Option<loupe_ai::ThemeClassifier>>,
     #[cfg(feature = "ort")]
     _reaper: Option<loupe_ai::IdleReaper>,
 }
@@ -124,6 +125,7 @@ impl AiRuntime {
             mode,
             engine,
             error,
+            themes: std::sync::Mutex::new(None),
             #[cfg(feature = "ort")]
             _reaper: None,
         }
@@ -148,7 +150,9 @@ impl AiRuntime {
             Ok((e, reaper))
         });
         match built {
-            Ok((e, reaper)) => Self { mode, engine: Some(e), error: None, _reaper: Some(reaper) },
+            Ok((e, reaper)) => {
+                Self { mode, engine: Some(e), error: None, themes: std::sync::Mutex::new(None), _reaper: Some(reaper) }
+            }
             Err(e) => Self::bare(mode, None, Some(e.to_string())),
         }
     }
@@ -162,6 +166,22 @@ impl AiRuntime {
     #[must_use]
     pub const fn active(&self) -> bool {
         self.engine.is_some()
+    }
+
+    /// CLIP metin kodlayıcısı varsa önbellekli tema sınıflandırıcısını döndürür.
+    #[must_use]
+    pub fn theme_classifier(&self) -> Option<loupe_ai::ThemeClassifier> {
+        let engine = self.engine.as_ref()?;
+        if let Ok(guard) = self.themes.lock()
+            && let Some(clf) = guard.as_ref()
+        {
+            return Some(clf.clone());
+        }
+        let built = loupe_ai::ThemeClassifier::build(engine.clip_text.as_ref()).ok()?;
+        if let Ok(mut guard) = self.themes.lock() {
+            *guard = Some(built.clone());
+        }
+        Some(built)
     }
 
     /// İş yönlendiricisine takılacak işleyici.
